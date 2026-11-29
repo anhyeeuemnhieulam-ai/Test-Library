@@ -4577,7 +4577,7 @@ function Yqantg:CreateWindow(cfg)
     local gui = self:_ensureGui()
     local Window = { Tabs = {}, Visible = true, Minimized = false, ActiveTab = nil }
     table.insert(self.Windows, Window)
-    local function vgate() return Window.Visible end
+    local function vgate() return Window.Visible and not Window._busy end
 
     local fs = cfg.Size or UDim2.fromOffset(600, 380)
     local TOP, SIDE = 46, 152
@@ -4595,10 +4595,10 @@ function Yqantg:CreateWindow(cfg)
     local slab = create("Frame", { Position = UDim2.fromOffset(0, 7), Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 1, Parent = Root })
     bind(slab, "BackgroundColor3", "Side")
     corner(slab, 8)
-    if HY() then slab.Visible = false; slab2.Visible = false end   -- translucent glass has no extruded slabs
+    if HY() then slab.Visible = false; slab2.Visible = false; shNear.Visible = false; shFar.Visible = false end
     local Main = create("CanvasGroup", { Name = "Face", Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 2, Parent = Root })
     bind(Main, "BackgroundColor3", "Bg")
-    corner(Main, 8)
+    corner(Main, HY() and 0 or 8)
     local bgImg = create("ImageLabel", {
         Name = "Background", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 0,
         ScaleType = Enum.ScaleType.Crop, ImageTransparency = 1, Visible = false, Parent = Main,
@@ -4655,6 +4655,7 @@ function Yqantg:CreateWindow(cfg)
 
     -- animated glow border
     local glow = create("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Color = WHITE, Parent = Main })
+    if HY() then glow.Enabled = false end   -- no rectangular outline: every island has its own rim
     local glowG = gradient(glow, "GlowGrad")
     animate(Main, function(t)
         glowG.Rotation = (t * 45) % 360
@@ -4946,6 +4947,15 @@ function Yqantg:CreateWindow(cfg)
     local top = create("Frame", { Size = UDim2.new(1, 0, 0, TOP), BorderSizePixel = 0, Parent = Main })
     bind(top, "BackgroundColor3", "Side")
     sheen(top, 0, 205)
+    if HY() then
+        -- capsule bar: the real top frame turns transparent, a full-radius pill sits behind its content
+        local pill = create("Frame", { Name = "Capsule", Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 0, 38), BorderSizePixel = 0, ZIndex = 0, Parent = top })
+        bind(pill, "BackgroundColor3", "Side")
+        corner(pill, 100)
+        bevelGrad(stroke(pill, "Stroke", 1, 0.4))
+        sheen(pill, 0, 215)
+        Window._pill = pill
+    end
 
     local avatar = create("ImageLabel", {
         Position = UDim2.fromOffset(12, 8), Size = UDim2.fromOffset(30, 30), BackgroundTransparency = 0,
@@ -5174,6 +5184,7 @@ function Yqantg:CreateWindow(cfg)
     local line = create("Frame", { Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = top })
     local lineG = gradient(line, "GlowGrad")
     animate(line, function(t) lineG.Offset = Vector2.new(math.sin(t * 1.1) * 0.7, 0) end, vgate)
+    if HY() then line.Visible = false end
 
     ------------------------------------------------ body
     local Body = create("CanvasGroup", { Position = UDim2.fromOffset(0, TOP), Size = UDim2.new(1, 0, 1, -TOP), BackgroundTransparency = 1, Parent = Main })
@@ -5181,6 +5192,12 @@ function Yqantg:CreateWindow(cfg)
     local side = create("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BorderSizePixel = 0, Parent = Body })
     bind(side, "BackgroundColor3", "Side")
     sheen(side, 90, 205)
+    if HY() then
+        -- floating dock: detached, rounded, gap to the content card
+        side.Position = UDim2.fromOffset(0, 2); side.Size = UDim2.new(0, SIDE - 6, 1, -8)
+        corner(side, 20)
+        bevelGrad(stroke(side, "Stroke", 1, 0.4))
+    end
 
     local search = create("TextBox", {
         Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 26), BorderSizePixel = 0, Text = "",
@@ -5216,6 +5233,17 @@ function Yqantg:CreateWindow(cfg)
     create("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Bottom, Parent = pinHolder })
 
     local content = create("Frame", { Position = UDim2.fromOffset(SIDE, 0), Size = UDim2.new(1, -SIDE, 1, 0), BackgroundTransparency = 1, ClipsDescendants = true, Parent = Body })
+    if HY() then
+        -- big rounded glass card; the background picture moves inside it so it is rounded too
+        content.Position = UDim2.fromOffset(SIDE, 2); content.Size = UDim2.new(1, -SIDE, 1, -8)
+        content.BackgroundTransparency = 0.3
+        bind(content, "BackgroundColor3", "Panel")
+        corner(content, 22)
+        bevelGrad(stroke(content, "Stroke", 1, 0.4))
+        bgImg.Parent = content; bgImg.ZIndex = 0
+        local bc = bgImg:FindFirstChildOfClass("UICorner")
+        if bc then bc.CornerRadius = UDim.new(0, 22) end
+    end
 
     -- 3D resize grip
     local grip = create("TextButton", {
@@ -5887,50 +5915,27 @@ function Yqantg:CreateWindow(cfg)
         local my = tok
         restPos = restPos or Root.Position
         Root.Visible = true
-        -- NEW STYLE "mini warp": the window unfolds out of the mini orb (spin + grow + fade)
+        -- smooth + light: one scale/move/fade, nothing else animates while it plays
+        Window._busy = true
         Window._settled = false
-        task.delay(0.8, function() if my == tok then Window._settled = true end end)
+        task.delay(0.4, function() if my == tok then Window._busy = false; Window._settled = true end end)
         local from = orbCenter()
-        Root.Position = from or UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 24)
-        Root.Rotation = from and 28 or 0
-        scale.Scale = Window._scale * (from and 0.04 or 0.7)
+        Root.Rotation = 0
+        Root.Position = from or UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 16)
+        scale.Scale = Window._scale * (from and 0.12 or 0.92)
         Main.GroupTransparency = 1
-        introV.Value = 0
-        glow.Thickness = 0.5
-        for _, p in ipairs(popItems) do p.Scale = 0 end
-        title.TextTransparency = 1; subtitle.TextTransparency = 1
-        tween(Main, 0.4, { GroupTransparency = 0 }, Enum.EasingStyle.Quad)
-        tween(scale, 0.7, { Scale = Window._scale }, Enum.EasingStyle.Back)
-        tween(Root, 0.65, { Rotation = 0, Position = restPos }, Enum.EasingStyle.Quint)
-        tween(introV, 0.9, { Value = 1 }, Enum.EasingStyle.Back)
-        tween(glow, 0.12, { Thickness = 7 })
-        task.delay(0.12, function() if my == tok then tween(glow, 0.85, { Thickness = 2 }) end end)
-        if Window._flash then task.delay(0.1, Window._flash) end
+        introV.Value = 1
+        for _, p in ipairs(popItems) do p.Scale = 1 end
+        title.TextTransparency = 0; subtitle.TextTransparency = 0
+        for _, t in ipairs(Window.Tabs) do t.Label.TextTransparency = 0 end
+        tween(Main, 0.22, { GroupTransparency = 0 }, Enum.EasingStyle.Quad)
+        tween(scale, 0.34, { Scale = Window._scale }, Enum.EasingStyle.Quint)
+        tween(Root, 0.34, { Position = restPos }, Enum.EasingStyle.Quint)
         Yqantg:_syncBlur()
         Yqantg:_sfx("Open")
         if Yqantg.Island ~= false and HY() then
             pcall(function() Yqantg:IslandShow(tostring(cfg.Title or "Yqantg Hub"), "Menu opened", 2) end)
         end
-        -- staggered pop-in of top bar / tabs / sections
-        for i, p in ipairs(popItems) do
-            task.delay(0.22 + i * 0.06, function() if my == tok then tween(p, 0.5, { Scale = 1 }, Enum.EasingStyle.Back) end end)
-        end
-        task.delay(0.3, function()
-            if my == tok then
-                tween(title, 0.4, { TextTransparency = 0 }); tween(subtitle, 0.5, { TextTransparency = 0 })
-            end
-        end)
-        task.spawn(function()
-            RunService.Heartbeat:Wait()
-            if my ~= tok then return end
-            for i, t in ipairs(Window.Tabs) do
-                t.Label.TextTransparency = 1
-                task.delay(0.3 + i * 0.06, function()
-                    if my == tok and t.Label.Parent then tween(t.Label, 0.4, { TextTransparency = 0 }) end
-                end)
-            end
-            if Window.ActiveTab then Window.ActiveTab:_cascade(0.3) end
-        end)
     end
 
     local function outro()
@@ -5938,25 +5943,23 @@ function Yqantg:CreateWindow(cfg)
         tok = tok + 1
         local my = tok
         if Window._settled ~= false then restPos = Root.Position end
+        Window._busy = true
         setPanel(false)
-        -- NEW STYLE "mini warp": the window is sucked into the mini orb (spin + shrink + fade)
         local to = orbCenter()
-        tween(Main, 0.34, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        tween(scale, 0.45, { Scale = Window._scale * (to and 0.04 or 0.7) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        tween(Root, 0.45, {
-            Rotation = to and -28 or 0,
-            Position = to or UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 24),
+        tween(Main, 0.2, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        tween(scale, 0.26, { Scale = Window._scale * (to and 0.12 or 0.92) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        tween(Root, 0.26, {
+            Position = to or UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 16),
         }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        tween(introV, 0.32, { Value = 0 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        tween(glow, 0.3, { Thickness = 0.5 })
         Yqantg:_syncBlur()
         Yqantg:_sfx("Close")
         if Yqantg.Island ~= false and HY() then
             pcall(function() Yqantg:IslandShow(tostring(cfg.Title or "Yqantg Hub"), "Hidden  ·  tap the mini to reopen", 2) end)
         end
-        task.delay(0.48, function()
+        task.delay(0.3, function()
             if my ~= tok then return end
             Root.Visible = false
+            Window._busy = false
             Root.Rotation = 0
             Root.Position = restPos
             scale.Scale = Window._scale
@@ -6037,12 +6040,13 @@ function Yqantg:CreateWindow(cfg)
     Window._panels = {}
     function Window:_glass()
         local on = bgImg.Visible or HY()
-        Main.BackgroundTransparency = HY() and 0.18 or 0
+        Main.BackgroundTransparency = HY() and 1 or 0
+        if Window._pill then Window._pill.BackgroundTransparency = 0.22 end
         for _, p in ipairs(Window._panels) do
             if p.frame.Parent then p.frame.BackgroundTransparency = p.clear and 1 or (on and 0.35 or 0) end
         end
-        side.BackgroundTransparency = on and 0.25 or 0
-        top.BackgroundTransparency  = on and 0.25 or 0
+        side.BackgroundTransparency = on and 0.22 or 0
+        top.BackgroundTransparency  = HY() and 1 or (on and 0.25 or 0)
     end
     function Window:SetBackgroundTransparency(t)
         Window._bgAlpha = math.clamp(tonumber(t) or 0.6, 0, 1)
@@ -6211,16 +6215,16 @@ function Yqantg:CreateWindow(cfg)
             if prev then
                 prev._tok = (prev._tok or 0) + 1
                 local my = prev._tok
-                tween(prev.Group, 0.22, { GroupTransparency = 1, Position = UDim2.fromOffset(-dir * 44, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+                tween(prev.Group, 0.14, { GroupTransparency = 1, Position = UDim2.fromOffset(-dir * 30, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
                 task.delay(0.24, function()
                     if prev._tok == my and Window.ActiveTab ~= prev then prev.Group.Visible = false end
                 end)
             end
             tab._tok = (tab._tok or 0) + 1
-            tab.Group.Position = UDim2.fromOffset(dir * 44, 0)
+            tab.Group.Position = UDim2.fromOffset(dir * 30, 0)
             tab.Group.GroupTransparency = 1
             tab.Group.Visible = true
-            tween(tab.Group, 0.5, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
+            tween(tab.Group, 0.3, { GroupTransparency = 0, Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Quint)
             tab:_cascade(0.05)
         else
             tab.Group.Visible = true
