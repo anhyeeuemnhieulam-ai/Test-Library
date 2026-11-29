@@ -4,7 +4,14 @@
     ║  Layered depth · parallax · 3D keycaps · glass    ║
     ╚══════════════════════════════════════════════════╝
 
-    NEW: HyperOS 4 style (default)  ·  Yqantg.Style = "HyperOS" | "Classic"
+    NEW: FLOAT / LUXE style (default)  ·  Yqantg.Style = "Float" | "HyperOS" | "Classic"
+      • No window frame at all: tabs, sections, buttons and toggles float straight on the screen
+      • Everything behind is blurred + dimmed while the menu is open (a full-screen scrim)
+      • Swipes / taps outside the menu are swallowed: the camera and the game can't be moved
+        (optional: Yqantg.TapOutsideToClose = true  -> tapping the dark area hides the menu to the mini)
+      • Luxe theme: black glass, champagne-gold hairlines
+
+    NEW: HyperOS 4 style  ·  Yqantg.Style = "HyperOS" | "Classic"
       • Soft Light Glass: translucent frosted window, big squircle corners, light-refraction rim
       • Pill buttons, iOS-style round toggles, no neon slashes / brackets
       • Dynamic Island on top of the screen: live clock, expands for notifications / open / close
@@ -332,8 +339,9 @@ local Yqantg = {
     Flags        = {},
     Options      = {},
     Windows      = {},
-    CurrentTheme = "HyperOS",
-    Style        = "HyperOS", -- "HyperOS" (soft light glass) | "Classic" (old neon look)
+    CurrentTheme = "Luxe",
+    Style        = "Float",   -- "Float" (no frame, luxe) | "HyperOS" (soft light glass islands) | "Classic" (old neon look)
+    TapOutsideToClose = false,
     Island       = true,      -- Dynamic Island pill at the top of the screen
     ConfigFolder = "YqantgUI",
     _themed  = {},
@@ -494,6 +502,9 @@ Yqantg.Themes.Raiden = th(C(186, 104, 255), C(255, 214, 90), C(215, 150, 255), C
     C(8, 5, 14), C(13, 9, 21), C(19, 14, 30), C(27, 20, 42), C(76, 52, 110), C(246, 240, 255), C(150, 134, 176))
 Yqantg.Themes.Oni = th(C(255, 62, 62), C(255, 150, 40), C(255, 110, 70), C(26, 2, 2), C(160, 28, 28), C(26, 8, 8),
     C(9, 5, 5), C(15, 8, 8), C(22, 12, 12), C(32, 18, 18), C(96, 44, 40), C(255, 242, 238), C(176, 140, 134))
+-- Luxe: black glass + champagne gold
+Yqantg.Themes.Luxe = th(C(236, 206, 150), C(184, 144, 84), C(255, 240, 206), C(112, 86, 42), C(122, 94, 46), C(30, 24, 12),
+    C(8, 8, 10), C(12, 12, 14), C(16, 16, 19), C(22, 22, 26), C(160, 130, 76), C(250, 246, 238), C(164, 156, 142))
 -- HyperOS 4 "soft light glass" themes
 Yqantg.Themes.HyperOS = th(C(122, 172, 255), C(196, 142, 255), C(255, 255, 255), C(96, 116, 180), C(74, 112, 224), C(30, 40, 92),
     C(14, 18, 34), C(20, 26, 48), C(30, 38, 66), C(42, 52, 86), C(120, 140, 200), C(244, 247, 255), C(152, 166, 204))
@@ -502,7 +513,7 @@ Yqantg.Themes["HyperOS Rose"] = th(C(255, 134, 184), C(255, 178, 130), C(255, 25
 Yqantg.Themes["HyperOS Mint"] = th(C(112, 236, 204), C(112, 190, 255), C(255, 255, 255), C(90, 160, 150), C(52, 190, 160), C(18, 64, 70),
     C(10, 22, 26), C(14, 32, 38), C(22, 46, 54), C(32, 62, 72), C(100, 170, 170), C(240, 255, 252), C(140, 186, 184))
 -- order shown in Settings > THEME (themes added later by you are appended alphabetically)
-Yqantg.ThemeOrder = { "HyperOS", "HyperOS Rose", "HyperOS Mint", "Kurenai", "Shinobi", "Raiden", "Oni", "Onyx", "Steel", "Obsidian", "Eclipse", "Graphite", "Crimson", "Ocean", "Emerald", "Violet", "Sunset", "Sakura", "Gold", "Cyber", "Midnight", "Mint" }
+Yqantg.ThemeOrder = { "Luxe", "HyperOS", "HyperOS Rose", "HyperOS Mint", "Kurenai", "Shinobi", "Raiden", "Oni", "Onyx", "Steel", "Obsidian", "Eclipse", "Graphite", "Crimson", "Ocean", "Emerald", "Violet", "Sunset", "Sakura", "Gold", "Cyber", "Midnight", "Mint" }
 
 -- status = shades of white / grey (the icons tell them apart)
 local Status = {
@@ -624,7 +635,43 @@ function Yqantg:_syncBlur()
     for _, w in ipairs(self.Windows) do
         if w.Visible and not w.Minimized then on = true; break end
     end
-    self:_blur(on and 14 or 0)
+    self:_blur(on and (self.Style == "Float" and 22 or 14) or 0)
+    if self._syncScrim then self:_syncScrim(on) end
+end
+
+-- Float style: full-screen dim layer. It is an Active button, so touches / swipes that start outside
+-- the menu land on it (not on the camera), plus the global input sink while it is up.
+function Yqantg:_syncScrim(on)
+    local want = on and self.Style == "Float"
+    local gui = self:_ensureGui()
+    if not self._scrim or not self._scrim.Parent then
+        local sc = Instance.new("TextButton")
+        sc.Name = "YqantgScrim"; sc.Text = ""; sc.AutoButtonColor = false; sc.BorderSizePixel = 0
+        sc.BackgroundColor3 = Color3.new(0, 0, 0); sc.BackgroundTransparency = 1
+        sc.AnchorPoint = Vector2.new(0, 0); sc.Position = UDim2.new(0, 0, 0, -120); sc.Size = UDim2.new(1, 0, 1, 240)
+        sc.ZIndex = 0; sc.Active = false; sc.Visible = false
+        sc.Parent = gui
+        sc.MouseButton1Click:Connect(function()
+            if self.TapOutsideToClose then
+                for _, w in ipairs(self.Windows) do
+                    if w.Visible and not w.Minimized and w.Close then w:Close() end
+                end
+            end
+        end)
+        self._scrim = sc
+    end
+    local sc = self._scrim
+    self._scrimTok = (self._scrimTok or 0) + 1
+    local my = self._scrimTok
+    if want then
+        sc.Visible = true; sc.Active = true
+        tween(sc, 0.35, { BackgroundTransparency = 0.4 }, Enum.EasingStyle.Quad)
+    else
+        sc.Active = false
+        tween(sc, 0.3, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
+        task.delay(0.32, function() if self._scrimTok == my and sc.Parent then sc.Visible = false end end)
+    end
+    self:_lock("scrim", want)
 end
 
 -- input sink: while any lock is held, camera / game actions don't receive the input
@@ -902,6 +949,7 @@ function Yqantg:_startAnimator()
 end
 
 local function HY() return Yqantg.Style ~= "Classic" end
+local function FL() return Yqantg.Style == "Float" end
 
 local function corner(p, r)
     r = r or 8
@@ -4955,6 +5003,11 @@ function Yqantg:CreateWindow(cfg)
         bevelGrad(stroke(pill, "Stroke", 1, 0.4))
         sheen(pill, 0, 215)
         Window._pill = pill
+        if FL() then
+            -- champagne hairline under the title row, fading out at both ends
+            local hair = create("Frame", { AnchorPoint = Vector2.new(.5, 1), Position = UDim2.new(.5, 0, 1, -1), Size = UDim2.new(1, -24, 0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2, Parent = top })
+            gradient(hair, "AccentGrad", NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.3), NumberSequenceKeypoint.new(1, 1) }))
+        end
     end
 
     local avatar = create("ImageLabel", {
@@ -5197,6 +5250,11 @@ function Yqantg:CreateWindow(cfg)
         side.Position = UDim2.fromOffset(0, 2); side.Size = UDim2.new(0, SIDE - 6, 1, -8)
         corner(side, 20)
         bevelGrad(stroke(side, "Stroke", 1, 0.4))
+        if FL() then
+            local vh = create("Frame", { Position = UDim2.new(0, SIDE - 4, 0, 12), Size = UDim2.new(0, 1, 1, -28), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2, Parent = Body })
+            local g = gradient(vh, "AccentGrad", NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 1) }))
+            g.Rotation = 90
+        end
     end
 
     local search = create("TextBox", {
@@ -5986,7 +6044,7 @@ function Yqantg:CreateWindow(cfg)
         Yqantg:_syncBlur()   -- minimized = no blur, restored = blur again
         setPanel(false)
         Yqantg:_sfx("Click")
-        grip.Visible = not Window.Minimized
+        grip.Visible = not Window.Minimized and not FL()
         if Window.Minimized then
             savedPos = Root.Position
             tween(liftV, 0.25, { Value = 12 })
@@ -6039,14 +6097,24 @@ function Yqantg:CreateWindow(cfg)
     Window._bgAlpha = 0.6
     Window._panels = {}
     function Window:_glass()
+        local fl = FL()
         local on = bgImg.Visible or HY()
-        Main.BackgroundTransparency = HY() and 1 or 0
-        if Window._pill then Window._pill.BackgroundTransparency = 0.22 end
-        for _, p in ipairs(Window._panels) do
-            if p.frame.Parent then p.frame.BackgroundTransparency = p.clear and 1 or (on and 0.35 or 0) end
+        local function rim(f, enabled)
+            local st = f and f:FindFirstChildOfClass("UIStroke")
+            if st then st.Enabled = enabled end
         end
-        side.BackgroundTransparency = on and 0.22 or 0
+        Main.BackgroundTransparency = HY() and 1 or 0
+        if Window._pill then Window._pill.BackgroundTransparency = fl and 1 or 0.22; rim(Window._pill, not fl) end
+        for _, p in ipairs(Window._panels) do
+            if p.frame.Parent then
+                p.frame.BackgroundTransparency = (p.clear or fl) and 1 or (on and 0.35 or 0)
+                rim(p.frame, not fl)
+            end
+        end
+        side.BackgroundTransparency = fl and 1 or (on and 0.22 or 0)
         top.BackgroundTransparency  = HY() and 1 or (on and 0.25 or 0)
+        rim(side, not fl)
+        if HY() then content.BackgroundTransparency = fl and 1 or 0.3; rim(content, not fl) end
     end
     function Window:SetBackgroundTransparency(t)
         Window._bgAlpha = math.clamp(tonumber(t) or 0.6, 0, 1)
@@ -6061,7 +6129,7 @@ function Yqantg:CreateWindow(cfg)
         Yqantg:_image(src, function(asset)
             if not bgImg.Parent then return end
             bgImg.Image = asset
-            bgImg.Visible = true
+            bgImg.Visible = not FL()
             bgImg.ImageTransparency = 1
             Window:_glass()
             tween(bgImg, 0.5, { ImageTransparency = Window._bgAlpha })
