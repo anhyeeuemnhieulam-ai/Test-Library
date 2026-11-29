@@ -1333,7 +1333,7 @@ function Yqantg:Notify(o)
     self:_sfx("Notify")
     local st = Status[o.Type or "Info"] or Status.Info
     if self.Island ~= false and HY() then
-        pcall(function() self:IslandShow(o.Title or st[3], o.Content or "", math.min(o.Duration or 4, 3.5)) end)
+        pcall(function() self:IslandShow(o.Title or st[3], o.Content or "", math.min(o.Duration or 4, 3.5), o.Type or "Info") end)
     end
     local duration = o.Duration or 4
     self._notifCount = (self._notifCount or 0) + 1
@@ -4525,88 +4525,227 @@ end
 -- Window
 ----------------------------------------------------------------------
 ----------------------------------------------------------------------
--- Dynamic Island (HyperOS 4 "Status Island"): black pill at the top centre of the screen.
--- Idle = live clock. Expands with a springy animation for notifications / open / close.
+-- Dynamic Island v2 ("Status Island"): black pill at the top centre of the screen.
+--   · idle      = pulsing dot + live clock, soft halo, rim lights up on hover
+--   · notify    = morphs (width / height / corner radius) into a card sized to the text (NO cut-off text:
+--                 the card grows and wraps), colour-coded icon (Success / Error / Warning / Info),
+--                 countdown bar, rotating rim light, springy "bump" when a new message replaces the old one
+--   · tap       = live status card (FPS · ping · clock), tap again (or swipe up) to fold it back
+--   · press     = squish + ripple
 ----------------------------------------------------------------------
 function Yqantg:_buildIsland()
     if self._island and self._island.pill.Parent then return self._island end
     local gui = self:_ensureGui()
-    local IW, IH, EW, EH = 112, 32, 272, 62
+    local TextService = game:GetService("TextService")
+    local IW, IH = 118, 34
+    local BLK = Color3.new(0, 0, 0)
+
     local pill = create("TextButton", {
         Name = "YqantgIsland", AnchorPoint = Vector2.new(.5, 0), Position = UDim2.new(.5, 0, 0, 10),
-        Size = UDim2.fromOffset(IW, IH), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0,
+        Size = UDim2.fromOffset(IW, IH), BackgroundColor3 = WHITE, BorderSizePixel = 0,
         AutoButtonColor = false, Text = "", ClipsDescendants = true, ZIndex = 80, Parent = gui,
     })
-    corner(pill, 100)
-    local pst = create("UIStroke", { Thickness = 1, Transparency = 0.86, Color = WHITE, Parent = pill })
+    local pcorner = create("UICorner", { CornerRadius = UDim.new(0, 100), Parent = pill })
+    create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(30, 30, 35), BLK), Rotation = 90, Parent = pill })
     local ps = create("UIScale", { Parent = pill })
+    -- rim light: a comet that only circles while the island is open / hovered
+    local pst, _, pstH = glowStroke(pill, 1.3, 110, 0.82, { idle = true })
 
-    -- idle: accent dot + live time
-    local dot = create("Frame", { AnchorPoint = Vector2.new(0, .5), Position = UDim2.new(0, 12, .5, 0), Size = UDim2.fromOffset(8, 8), BorderSizePixel = 0, ZIndex = 81, Parent = pill })
-    bind(dot, "BackgroundColor3", "Accent"); corner(dot, 100)
+    -- idle: pulsing accent dot + halo ring + live time
+    local halo = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(0, 17, .5, 0), Size = UDim2.fromOffset(8, 8), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 81, Parent = pill })
+    create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = halo })
+    local haloS = create("UIStroke", { Thickness = 1.4, Transparency = 0.4, Parent = halo })
+    bind(haloS, "Color", "Accent")
+    local dot = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(0, 17, .5, 0), Size = UDim2.fromOffset(8, 8), BorderSizePixel = 0, ZIndex = 82, Parent = pill })
+    bind(dot, "BackgroundColor3", "Accent"); create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
     local clock = create("TextLabel", {
-        AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -12, .5, 0), Size = UDim2.fromOffset(70, 20), BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -14, .5, 0), Size = UDim2.fromOffset(70, 20), BackgroundTransparency = 1,
         Text = "", TextColor3 = WHITE, TextSize = 14, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 81, Parent = pill,
     })
-    -- expanded: round icon + title + text
-    local icon = create("Frame", { Position = UDim2.fromOffset(14, 13), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 81, Parent = pill })
-    corner(icon, 100); gradient(icon, "AccentGrad").Rotation = 45
-    local iconDot = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 82, Parent = icon })
-    corner(iconDot, 100)
+
+    -- expanded: round colour-coded icon + title + text (+ countdown bar)
+    local icon = create("Frame", { AnchorPoint = Vector2.new(0, .5), Position = UDim2.new(0, 14, .5, -1), Size = UDim2.fromOffset(34, 34), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 81, Parent = pill })
+    create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = icon })
+    local glyphs = {
+        check = drawIcon(icon, "check", { size = 16, thick = 2.6, color = BLK, z = 83 }),
+        cross = drawIcon(icon, "cross", { size = 14, thick = 2.6, color = BLK, z = 83 }),
+    }
+    for k, ch in pairs({ bang = "!", info = "i" }) do
+        glyphs[k] = create("TextLabel", {
+            BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Text = ch, TextColor3 = BLK, TextSize = 19,
+            Font = Enum.Font.GothamBlack, ZIndex = 83, Parent = icon,
+        })
+    end
+    for _, g in pairs(glyphs) do g.Visible = false end
+
     local ttl = create("TextLabel", {
-        Position = UDim2.fromOffset(60, 11), Size = UDim2.new(1, -72, 0, 18), BackgroundTransparency = 1, Text = "", TextTransparency = 1,
-        TextColor3 = WHITE, TextSize = 14, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 81, Parent = pill,
+        Position = UDim2.fromOffset(60, 11), Size = UDim2.fromOffset(180, 18), BackgroundTransparency = 1, Text = "", TextTransparency = 1,
+        TextColor3 = WHITE, TextSize = 14, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = true, ZIndex = 81, Parent = pill,
     })
     local body = create("TextLabel", {
-        Position = UDim2.fromOffset(60, 30), Size = UDim2.new(1, -72, 0, 20), BackgroundTransparency = 1, Text = "", TextTransparency = 1,
-        TextColor3 = Color3.fromRGB(176, 180, 192), TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 81, Parent = pill,
+        Position = UDim2.fromOffset(60, 30), Size = UDim2.fromOffset(180, 16), BackgroundTransparency = 1, Text = "", TextTransparency = 1,
+        TextColor3 = Color3.fromRGB(176, 180, 192), TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+        TextWrapped = true, ZIndex = 81, Parent = pill,
     })
+    local prog = create("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -6), Size = UDim2.fromOffset(10, 2), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 82, Parent = pill })
+    create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = prog })
 
-    local I = { pill = pill, open = false, tok = 0 }
+    local I = { pill = pill, open = false, tok = 0, live = false, hover = false, swiped = false }
     self._island = I
 
-    local function setOpen(on, t, b, secs)
+    -- cheap FPS counter (only a counter on Heartbeat)
+    local fps, fpsN, fpsT = 60, 0, os.clock()
+    connect(RunService.Heartbeat, function()
+        fpsN = fpsN + 1
+        local now = os.clock()
+        if now - fpsT >= 0.5 then fps = math.floor(fpsN / (now - fpsT) + 0.5); fpsN = 0; fpsT = now end
+    end)
+    local function liveText()
+        local ping = 0
+        pcall(function() ping = math.floor(readPing() + 0.5) end)
+        return string.format("FPS %d  ·  Ping %d ms  ·  %s", fps, ping, os.date("%H:%M:%S"))
+    end
+
+    local KINDS = {
+        Success = { "check", Color3.fromRGB(120, 226, 160) },
+        Error   = { "cross", Color3.fromRGB(255, 112, 112) },
+        Warning = { "bang",  Color3.fromRGB(255, 198, 96) },
+        Info    = { "info",  nil },
+    }
+
+    -- size the card to its text: grows wider first, then wraps (never cuts text off)
+    local function measure(t, b, sample)
+        local cam = workspace.CurrentCamera
+        local vpx = cam and cam.ViewportSize.X or 800
+        local maxW = math.clamp(vpx - 24, 220, 420)
+        local LEFT, RIGHT = 60, 18
+        local tw, bw = 0, 0
+        pcall(function()
+            tw = TextService:GetTextSize(t, 14, Enum.Font.GothamBold, Vector2.new(2000, 40)).X
+            if b ~= "" then bw = TextService:GetTextSize(sample or b, 12, Enum.Font.Gotham, Vector2.new(2000, 40)).X end
+        end)
+        local w = math.clamp(math.max(tw, bw) + LEFT + RIGHT + 4, 210, maxW)
+        local avail = w - LEFT - RIGHT
+        local th, bh = 18, 0
+        pcall(function()
+            th = TextService:GetTextSize(t, 14, Enum.Font.GothamBold, Vector2.new(avail, 400)).Y
+            if b ~= "" then bh = TextService:GetTextSize(b, 12, Enum.Font.Gotham, Vector2.new(avail, 400)).Y end
+        end)
+        local h = math.max(54, 11 + th + (bh > 0 and (bh + 3) or 0) + 16)
+        return math.floor(w), math.floor(h), avail, th, bh
+    end
+
+    local function setOpen(on, t, b, secs, kind, live)
+        local wasOpen = I.open
         I.open = on
         I.tok = I.tok + 1
         local my = I.tok
         if on then
-            ttl.Text = t or ""; body.Text = b or ""
-            -- springy expand (overshoots a little like the real island)
-            tween(pill, 0.5, { Size = UDim2.fromOffset(EW, (b and b ~= "") and EH or 44) }, Enum.EasingStyle.Back)
-            tween(pst, 0.3, { Transparency = 0.7 })
-            tween(clock, 0.15, { TextTransparency = 1 }); tween(dot, 0.15, { BackgroundTransparency = 1 })
-            tween(icon, 0.3, { BackgroundTransparency = 0 }); tween(iconDot, 0.3, { BackgroundTransparency = 0 })
-            task.delay(0.12, function()
-                if I.tok == my then tween(ttl, 0.25, { TextTransparency = 0 }); tween(body, 0.3, { TextTransparency = 0 }) end
+            t, b = tostring(t or ""), tostring(b or "")
+            I.live = live == true
+            if I.live then b = liveText() end
+            local K = KINDS[kind or "Info"] or KINDS.Info
+            local col = K[2] or resolve("Accent")
+            local w, h, avail, th, bh = measure(t, b, I.live and "FPS 000  ·  Ping 0000 ms  ·  00:00:00" or nil)
+            ttl.Text, body.Text = t, b
+            ttl.Size = UDim2.fromOffset(avail, th); body.Size = UDim2.fromOffset(avail, math.max(bh, 1))
+            ttl.Position = UDim2.fromOffset(60, bh > 0 and 11 or math.floor((h - th) / 2) - 1)
+            body.Position = UDim2.fromOffset(60, 11 + th + 3)
+            icon.BackgroundColor3 = col
+            for k, g in pairs(glyphs) do g.Visible = (k == K[1]) end
+            prog.BackgroundColor3 = col
+            prog.Size = UDim2.fromOffset(w - 36, 2); prog.BackgroundTransparency = 1
+            ttl.TextTransparency = 1; body.TextTransparency = 1
+
+            -- morph: size springs, corners relax from a full pill into a soft squircle
+            tween(pill, wasOpen and 0.42 or 0.6, { Size = UDim2.fromOffset(w, h) }, Enum.EasingStyle.Back)
+            tween(pcorner, 0.45, { CornerRadius = UDim.new(0, math.min(30, math.floor(h / 2))) })
+            tween(pst, 0.3, { Transparency = 0.4 }); pstH.entry.on = true
+            tween(clock, 0.12, { TextTransparency = 1 }); tween(dot, 0.12, { BackgroundTransparency = 1 })
+            haloS.Transparency = 1
+            tween(icon, 0.3, { BackgroundTransparency = 0 }, Enum.EasingStyle.Back)
+            if wasOpen then   -- a new message replaced the old one: little bump
+                ps.Scale = 1.07
+                tween(ps, 0.45, { Scale = 1 }, Enum.EasingStyle.Back)
+            end
+            task.delay(wasOpen and 0.06 or 0.16, function()
+                if I.tok ~= my then return end
+                tween(ttl, 0.25, { TextTransparency = 0 }); tween(body, 0.3, { TextTransparency = 0 })
+                prog.BackgroundTransparency = 0.25
+                tween(prog, secs or 2.5, { Size = UDim2.fromOffset(0, 2) }, Enum.EasingStyle.Linear)
             end)
             task.delay(secs or 2.5, function() if I.tok == my then setOpen(false) end end)
         else
+            I.live = false
             tween(ttl, 0.12, { TextTransparency = 1 }); tween(body, 0.12, { TextTransparency = 1 })
-            tween(icon, 0.2, { BackgroundTransparency = 1 }); tween(iconDot, 0.2, { BackgroundTransparency = 1 })
-            tween(pill, 0.45, { Size = UDim2.fromOffset(IW, IH) }, Enum.EasingStyle.Back)
-            tween(pst, 0.3, { Transparency = 0.86 })
-            task.delay(0.2, function()
-                if I.tok == my then tween(clock, 0.25, { TextTransparency = 0 }); tween(dot, 0.25, { BackgroundTransparency = 0 }) end
+            tween(icon, 0.2, { BackgroundTransparency = 1 })
+            tween(prog, 0.12, { BackgroundTransparency = 1 })
+            tween(pill, 0.5, { Size = UDim2.fromOffset(IW, IH) }, Enum.EasingStyle.Back)
+            tween(pcorner, 0.4, { CornerRadius = UDim.new(0, 100) })
+            tween(pst, 0.3, { Transparency = I.hover and 0.5 or 0.82 })
+            task.delay(0.22, function()
+                if I.tok ~= my then return end
+                pstH.entry.on = I.hover
+                for _, g in pairs(glyphs) do g.Visible = false end
+                tween(clock, 0.25, { TextTransparency = 0 }); tween(dot, 0.25, { BackgroundTransparency = 0 })
             end)
         end
     end
-    function I.Show(t, b, secs) setOpen(true, t, b, secs) end
+    function I.Show(t, b, secs, kind, live) setOpen(true, t, b, secs, kind, live) end
     function I.Hide() setOpen(false) end
 
-    -- tap the island: peek (title, version, date); tap again while open to fold it back
+    -- tap: live status card (title, FPS, ping, clock) · tap again: fold back
     pill.MouseButton1Click:Connect(function()
+        if I.swiped then I.swiped = false; return end
+        self:_sfx("Click")
         if I.open then setOpen(false)
-        else setOpen(true, "Yqantg Hub  v" .. tostring(self.Version), os.date("%A  ·  %d/%m/%Y"), 3) end
+        else setOpen(true, "Yqantg Hub  v" .. tostring(self.Version), "", 5, "Info", true) end
     end)
-    pill.MouseButton1Down:Connect(function() tween(ps, 0.1, { Scale = 0.94 }) end)
-    pill.MouseButton1Up:Connect(function() tween(ps, 0.3, { Scale = 1 }, Enum.EasingStyle.Back) end)
+    -- hover (mouse): the pill leans in and its rim light starts circling
+    pill.MouseEnter:Connect(function()
+        I.hover = true
+        if not I.open then tween(ps, 0.25, { Scale = 1.07 }, Enum.EasingStyle.Back); tween(pst, 0.25, { Transparency = 0.5 }); pstH.entry.on = true end
+    end)
+    pill.MouseLeave:Connect(function()
+        I.hover = false
+        if not I.open then tween(ps, 0.3, { Scale = 1 }, Enum.EasingStyle.Back); tween(pst, 0.3, { Transparency = 0.82 }); pstH.entry.on = false end
+    end)
+    -- press: squish + ripple, release springs back
+    pill.MouseButton1Down:Connect(function(x)
+        tween(ps, 0.1, { Scale = 0.93 })
+        pcall(ripple, pill, x, ps, 0.86)
+    end)
+    pill.MouseButton1Up:Connect(function() tween(ps, 0.35, { Scale = I.hover and not I.open and 1.07 or 1 }, Enum.EasingStyle.Back) end)
+    -- swipe up on the open island to dismiss it
+    local swTrack, swY
+    pill.InputBegan:Connect(function(i)
+        if isPress(i) then swTrack, swY = i, i.Position.Y; I.swiped = false end
+    end)
+    connect(UserInputService.InputChanged, function(i)
+        if swTrack and I.open and ownsMove(swTrack, i) and (swY - i.Position.Y) > 22 then
+            I.swiped = true; swTrack = nil; setOpen(false)
+        end
+    end)
+    connect(UserInputService.InputEnded, function(i) if swTrack and ownsEnd(swTrack, i) then swTrack = nil end end)
 
-    local last = ""
-    animate(pill, function()
+    local last, lastLive = "", 0
+    animate(pill, function(t)
         local now = os.date("%H:%M")
         if now ~= last then last = now; clock.Text = now end
         local on = self.Island ~= false and HY()
         if pill.Visible ~= on then pill.Visible = on end
+        if not on then return end
+        if not I.open then
+            -- idle: the halo ring breathes outwards from the dot
+            local k = (t % 1.8) / 1.8
+            local d = 8 + 14 * k
+            halo.Size = UDim2.fromOffset(d, d)
+            haloS.Transparency = 0.25 + 0.75 * k
+        elseif I.live and t - lastLive > 0.5 then
+            lastLive = t
+            body.Text = liveText()
+        end
     end)
     clock.Text = os.date("%H:%M")
     -- pop in on load
@@ -4615,10 +4754,10 @@ function Yqantg:_buildIsland()
     return I
 end
 
-function Yqantg:IslandShow(title, text, secs)
+function Yqantg:IslandShow(title, text, secs, kind)
     if self.Island == false then return end
     local I = self:_buildIsland()
-    I.Show(tostring(title or ""), text and tostring(text) or "", secs)
+    I.Show(tostring(title or ""), text and tostring(text) or "", secs, kind)
 end
 
 function Yqantg:CreateWindow(cfg)
@@ -4700,6 +4839,31 @@ function Yqantg:CreateWindow(cfg)
         mainSheen.Rotation = 65 + par.x * 24 * Yqantg.Depth
         applyDepth()
     end, vgate)
+
+    -- tap / click ring: a soft ring blooms wherever you touch the menu
+    do
+        local GuiService = game:GetService("GuiService")
+        local alive = 0
+        connect(UserInputService.InputBegan, function(i)
+            if not isPress(i) or not vgate() or alive >= 8 then return end
+            local p
+            if i.UserInputType == Enum.UserInputType.Touch then
+                local ok, inset = pcall(function() return GuiService:GetGuiInset() end)
+                p = Vector2.new(i.Position.X, i.Position.Y) + (ok and inset or Vector2.zero)
+            else
+                p = UserInputService:GetMouseLocation()
+            end
+            local a, sz = Root.AbsolutePosition, Root.AbsoluteSize
+            if p.X < a.X or p.Y < a.Y or p.X > a.X + sz.X or p.Y > a.Y + sz.Y then return end
+            alive = alive + 1
+            local ring = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(p.X, p.Y), Size = UDim2.fromOffset(8, 8), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 60, Parent = gui })
+            create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+            local st = create("UIStroke", { Thickness = 2.2, Transparency = 0.1, Color = resolve("Accent"), Parent = ring })
+            tween(ring, 0.55, { Size = UDim2.fromOffset(70, 70) }, Enum.EasingStyle.Quart)
+            tween(st, 0.55, { Transparency = 1, Thickness = 0.4 })
+            task.delay(0.6, function() alive = alive - 1; ring:Destroy() end)
+        end)
+    end
 
     -- auto-fit to small screens
     local base = 1
@@ -5030,11 +5194,25 @@ function Yqantg:CreateWindow(cfg)
     corner(avatar, 15)
     glowStroke(avatar, 1.6, 120, 0.1, { gate = vgate, pulse = true })
     local title = text(top, cfg.Title or "Yqantg", 14, "Text", Enum.Font.GothamBold)
-    title.Position = UDim2.fromOffset(52, 7); title.Size = UDim2.fromOffset(SIDE - 52, 16)
+    title.Position = UDim2.fromOffset(52, 7); title.Size = UDim2.new(.5, -80, 0, 16)   -- runs up to the gear (was 100px -> "Prime Auto...")
     local ttg = gradient(title, "TextGrad")
     animate(title, function(t) ttg.Offset = Vector2.new(math.sin(t * 1.2) * 0.55, 0) end, vgate)
     local subtitle = text(top, "●  " .. (cfg.Subtitle or LocalPlayer.Name), 10, "SubText", Enum.Font.Gotham)
-    subtitle.Position = UDim2.fromOffset(52, 24); subtitle.Size = UDim2.fromOffset(SIDE - 52, 14)
+    subtitle.Position = UDim2.fromOffset(52, 24); subtitle.Size = UDim2.new(.5, -80, 0, 14)
+    -- never cut the header text: shrink the font a little until it fits (min 9 / 8), "..." only as a last resort
+    local function fitHeader()
+        for _, e in ipairs({ { title, 14, 9 }, { subtitle, 10, 8 } }) do
+            pcall(function()
+                local l, s0, mn = e[1], e[2], e[3]
+                l.TextSize = s0
+                local w = l.AbsoluteSize.X
+                if w <= 1 then return end
+                while l.TextSize > mn and l.TextBounds.X > w + 0.5 do l.TextSize = l.TextSize - 1 end
+            end)
+        end
+    end
+    task.delay(0.15, fitHeader); task.delay(1, fitHeader)
+    title:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() task.defer(fitHeader) end)
 
     local function topButton(xFromRight)
         local b = create("TextButton", {
@@ -6103,7 +6281,7 @@ function Yqantg:CreateWindow(cfg)
         Yqantg:_lock("press" .. tostring(Window), false)
         Yqantg:_syncBlur()
     end
-    function Window:SetTitle(s, sub) title.Text = s or title.Text; if Window._plateLbl and s then Window._plateLbl.Text = "//  " .. string.upper(tostring(s)) end; if sub then subtitle.Text = "●  " .. sub end end
+    function Window:SetTitle(s, sub) title.Text = s or title.Text; task.delay(0.05, fitHeader); if Window._plateLbl and s then Window._plateLbl.Text = "//  " .. string.upper(tostring(s)) end; if sub then subtitle.Text = "●  " .. sub; task.delay(0.05, fitHeader) end end
     function Window:Notify(o) Yqantg:Notify(o) end
 
     -- background image (id / url / "anime"); transparency 0 = solid image, 1 = invisible
@@ -6403,6 +6581,10 @@ function Yqantg:CreateWindow(cfg)
         lab.Position = UDim2.fromOffset(14, 0); lab.Size = UDim2.new(1, -44, 1, 0)
         local arrow = drawIcon(b, "right", { size = 11, color = WHITE, pos = UDim2.new(1, -14, .5, 0), thick = 2 })
         arrow.Visible = false
+        -- interaction FX: accent bar grows on hover, button squishes when pressed
+        local tabInd = create("Frame", { AnchorPoint = Vector2.new(0, .5), Position = UDim2.new(0, 3, .5, 0), Size = UDim2.fromOffset(3, 0), BorderSizePixel = 0, ZIndex = 3, Parent = b })
+        bind(tabInd, "BackgroundColor3", "Accent"); create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = tabInd })
+        local tabPress = create("UIScale", { Parent = b })
         if tab.Locked then
             drawIcon(b, "lock", { size = 13, color = Color3.fromRGB(206, 206, 214), pos = UDim2.new(1, -15, .5, 0), thick = 1.6 })
         end
@@ -6544,16 +6726,20 @@ function Yqantg:CreateWindow(cfg)
         end)
 
         b.MouseEnter:Connect(function()
+            tween(tabInd, 0.25, { Size = UDim2.fromOffset(3, 16) }, Enum.EasingStyle.Back)
             if Window.ActiveTab ~= tab then
                 tween(b, 0.2, { BackgroundTransparency = 0.94 })
                 tween(lab, 0.2, { TextColor3 = resolve("Text"), Position = UDim2.fromOffset(18, 0) })
             end
         end)
         b.MouseLeave:Connect(function()
+            tween(tabInd, 0.2, { Size = UDim2.fromOffset(3, 0) })
             tween(b, 0.2, { BackgroundTransparency = 1 })
             if Window.ActiveTab ~= tab then tween(lab, 0.2, { TextColor3 = resolve("SubText"), Position = UDim2.fromOffset(14, 0) }) end
         end)
-        b.MouseButton1Down:Connect(function(x) ripple(b, x, scale, 0.88) end)
+        b.MouseButton1Down:Connect(function(x) tween(tabPress, 0.08, { Scale = 0.95 }); ripple(b, x, scale, 0.88) end)
+        b.MouseButton1Up:Connect(function() tween(tabPress, 0.3, { Scale = 1 }, Enum.EasingStyle.Back) end)
+        b.MouseLeave:Connect(function() tween(tabPress, 0.2, { Scale = 1 }) end)
 
         table.insert(Window.Tabs, tab)
         if not Window.ActiveTab and not tab.Locked then Window:SelectTab(tab) end
