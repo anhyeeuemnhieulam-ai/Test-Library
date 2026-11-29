@@ -1498,8 +1498,8 @@ local function playIntro(self)
     -- ===== COSMIC INTRO ==================================================================
     -- deep space wakes up (stars, drifting nebulae) -> a golden core ignites with a lens flare and
     -- shockwaves, three orbit rings + planets spin up and the title forms letter by letter -> loading
-    -- (shooting stars, planets accelerate) -> a diagonal slash cuts the screen in two (blue / green blade),
-    -- the halves slide apart and the game appears.   (tap / click after 1 s = skip)
+    -- (shooting stars, planets accelerate) -> warp jump: the stars stretch into streaks, the screen
+    -- zooms through the core and the game appears.   (tap / click after 1 s = skip)
     local TITLE = "YQANTG"
     local SUBTITLE = "Yqantg Library V" .. tostring(self.Version)
     local STEPS = { "aligning constellations", "igniting the core", "building interface", "syncing assets", "ready for warp" }
@@ -1915,94 +1915,29 @@ local function playIntro(self)
         barFill.Size = UDim2.fromScale(1, 1); pct.Text = "100%"
         W(0.2)
 
-        ------------------------------------------------------------ PHASE 4: diagonal slash -> the screen splits in two -> game
-        -- the cut uses blue + green over black / white (light + dark shades)
-        local SB_BLUE, SB_GREEN = Color3.fromRGB(58, 140, 255), Color3.fromRGB(46, 235, 140)
-        local SB_DARK = Color3.fromRGB(3, 6, 14)
-        local CUT_ANG = -12                                   -- rises to the right, like the reference clip
-        S.speed = 3
+        ------------------------------------------------------------ PHASE 4: warp jump -> zoom through the core -> game
+        S.ws = os.clock()
+        S.speed = 4
+        sfx("Slash", 1.1, 0.7, 3)
         for _, rg in ipairs(rings) do
-            tween(rg.s, 0.4, { Scale = 0.1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-            tween(rg.base, 0.3, { Transparency = 1 }); tween(rg.arc, 0.3, { Transparency = 1 })
-            tween(rg.dot, 0.25, { BackgroundTransparency = 1 }); tween(rg.dst, 0.25, { Transparency = 1 })
+            tween(rg.s, 0.75, { Scale = 2.6 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            tween(rg.base, 0.5, { Transparency = 1 }); tween(rg.arc, 0.5, { Transparency = 1 })
+            tween(rg.dot, 0.4, { BackgroundTransparency = 1 }); tween(rg.dst, 0.4, { Transparency = 1 })
         end
-        for _, lt in ipairs(letters) do tween(lt.l, 0.25, { TextTransparency = 1 }) end
-        tween(yL, 0.3, { TextTransparency = 1 }); tween(subL, 0.2, { TextTransparency = 1 })
-        tween(track, 0.2, { BackgroundTransparency = 1 }); tween(barFill, 0.2, { BackgroundTransparency = 1 })
-        tween(head, 0.2, { BackgroundTransparency = 1 }); tween(headSt, 0.2, { Transparency = 1 })
-        tween(stepL, 0.2, { TextTransparency = 1 }); tween(pct, 0.2, { TextTransparency = 1 })
-        tween(coreS, 0.3, { Scale = 0 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        tween(flareH, 0.25, { BackgroundTransparency = 1 }); tween(flareV, 0.25, { BackgroundTransparency = 1 })
+        for _, lt in ipairs(letters) do tween(lt.l, 0.35, { TextTransparency = 1 }) end
+        tween(yL, 0.4, { TextTransparency = 1 }); tween(subL, 0.3, { TextTransparency = 1 })
+        tween(track, 0.25, { BackgroundTransparency = 1 }); tween(barFill, 0.25, { BackgroundTransparency = 1 })
+        tween(head, 0.25, { BackgroundTransparency = 1 }); tween(headSt, 0.25, { Transparency = 1 })
+        tween(stepL, 0.25, { TextTransparency = 1 }); tween(pct, 0.25, { TextTransparency = 1 })
+        tween(coreS, 0.8, { Scale = 3.2 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        tween(flareH, 0.5, { Size = UDim2.fromOffset(1400, 3), BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        task.wait(0.78)
 
-        -- two dark halves meeting on a tilted cut line (children of one rotated frame -> they slide apart perpendicular to the cut)
-        local DIAG = math.sqrt(vp.X ^ 2 + vp.Y ^ 2) * 1.35 + 300
-        local cutF = create("Frame", {
-            AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(DIAG, DIAG),
-            Rotation = CUT_ANG, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 230, Parent = root,
-        })
-        local function half(isTop)
-            local ay = isTop and 1 or 0
-            local col = isTop and SB_BLUE or SB_GREEN
-            local p = create("Frame", {
-                AnchorPoint = Vector2.new(.5, ay), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromScale(1, .5),
-                BackgroundColor3 = SB_DARK, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 230, Parent = cutF,
-            })
-            local glow = create("Frame", {
-                AnchorPoint = Vector2.new(.5, ay), Position = UDim2.fromScale(.5, ay), Size = UDim2.new(1, 0, 0, 18),
-                BackgroundColor3 = col, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 231, Parent = p,
-            })
-            create("UIGradient", {
-                Rotation = 90, Parent = glow,
-                Transparency = isTop and NumberSequence.new(1, 0.35) or NumberSequence.new(0.35, 1),
-            })
-            local edge = create("Frame", {
-                AnchorPoint = Vector2.new(.5, ay), Position = UDim2.fromScale(.5, ay), Size = UDim2.new(1, 0, 0, 3),
-                BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 232, Parent = p,
-            })
-            create("UIGradient", {
-                Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, col), ColorSequenceKeypoint.new(0.5, WHITE), ColorSequenceKeypoint.new(1, col),
-                }), Parent = edge,
-            })
-            return { p = p, glow = glow, edge = edge }
-        end
-        local topH, botH = half(true), half(false)
-        local sweep = create("Frame", {
-            AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 3),
-            BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 240, Parent = cutF,
-        })
-        create("UIGradient", {
-            Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, SB_BLUE), ColorSequenceKeypoint.new(0.5, WHITE), ColorSequenceKeypoint.new(1, SB_GREEN),
-            }), Parent = sweep,
-        })
-        W(0.3)
-
-        -- the slash
-        sfx("Slash", 1.1, 0.9, 3)
-        tween(sweep, 0.14, { Size = UDim2.fromOffset(DIAG, 3) }, Enum.EasingStyle.Quint)
-        tween(topH.p, 0.1, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad)
-        tween(botH.p, 0.1, { BackgroundTransparency = 0 }, Enum.EasingStyle.Quad)
-        W(0.16)
-
-        -- the split: the two halves slide away along the cut and the game shows through the widening gap
-        content.Visible = false
-        sweep:Destroy()
-        topH.glow.BackgroundTransparency = 0; topH.edge.BackgroundTransparency = 0
-        botH.glow.BackgroundTransparency = 0; botH.edge.BackgroundTransparency = 0
-        sfx("Impact", 1.2, 0.9, 4)
-        local bright = create("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 250, Parent = root,
-        })
-        tween(bright, 0.35, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
-        local travel = DIAG * 0.5
-        tween(topH.p, 0.62, { Position = UDim2.new(.5, 0, .5, -travel) }, Enum.EasingStyle.Quart, Enum.EasingDirection.In)
-        tween(botH.p, 0.62, { Position = UDim2.new(.5, 0, .5, travel) }, Enum.EasingStyle.Quart, Enum.EasingDirection.In)
-        task.delay(0.4, function()
-            if not alive then return end
-            tween(topH.edge, 0.22, { BackgroundTransparency = 1 }); tween(botH.edge, 0.22, { BackgroundTransparency = 1 })
-            tween(topH.glow, 0.22, { BackgroundTransparency = 1 }); tween(botH.glow, 0.22, { BackgroundTransparency = 1 })
-        end)
+        sfx("Impact", 1.4, 0.8, 4)
+        flash(WHITE, 0.05, 0.6)
+        shock(CYAN, 12, 0.7, 1800)
+        tween(stageS, 0.62, { Scale = k * 2.6 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        tween(content, 0.55, { GroupTransparency = 1 }, Enum.EasingStyle.Quad)
         task.wait(0.66)
     end
 
@@ -5073,16 +5008,16 @@ function Yqantg:CreateWindow(cfg)
         local c = Window._cards and Window._cards[side == "Right" and "R" or (side == "Left" and "L" or side)]
         if c and asset then c.setImage(asset) end
     end
-    function Window._flash()   -- blue / green "black flash" pulse when the window opens
+    function Window._flash()   -- red "black flash" pulse when the window opens
         if not decor or not decor.Parent then return end
         pcall(function()
             local ring = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(60, 60), BackgroundTransparency = 1, ZIndex = 0, Parent = decor })
             corner(ring, 500)
-            local rs = create("UIStroke", { Thickness = 6, Color = Color3.fromRGB(58, 140, 255), Parent = ring })
+            local rs = create("UIStroke", { Thickness = 6, Color = Color3.fromRGB(255, 26, 52), Parent = ring })
             tween(ring, 0.8, { Size = UDim2.fromOffset(980, 980) }, Enum.EasingStyle.Quint)
             tween(rs, 0.8, { Transparency = 1, Thickness = 0.5 })
             for i = 1, 2 do
-                local sl = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 3), Rotation = i == 1 and -18 or 22, BackgroundColor3 = i == 1 and Color3.fromRGB(58, 140, 255) or Color3.fromRGB(46, 235, 140), BorderSizePixel = 0, ZIndex = 0, Parent = decor })
+                local sl = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 3), Rotation = i == 1 and -18 or 22, BackgroundColor3 = Color3.fromRGB(255, 40, 60), BorderSizePixel = 0, ZIndex = 0, Parent = decor })
                 tween(sl, 0.18, { Size = UDim2.fromOffset(900, 3) }, Enum.EasingStyle.Quint)
                 task.delay(0.12, function() tween(sl, 0.35, { BackgroundTransparency = 1 }) end)
                 task.delay(0.6, function() sl:Destroy() end)
@@ -6475,37 +6410,23 @@ function Yqantg:CreateWindow(cfg)
         local black = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(OS + 6, OS + 6), BackgroundTransparency = 1, ZIndex = 49, Parent = orb })
         corner(black, 100)
         create("UIStroke", { Thickness = 3.5, Color = Color3.new(0, 0, 0), Transparency = 0.1, Parent = black })
-        -- palette: electric blue + green, with black / white in light and dark shades (independent of the theme)
-        local BF_BLUE, BF_BLUE_D = Color3.fromRGB(58, 140, 255), Color3.fromRGB(8, 40, 120)
-        local BF_GREEN, BF_GREEN_D = Color3.fromRGB(46, 235, 140), Color3.fromRGB(0, 96, 56)
-        local BF_ICE, BF_MINT, BF_BLACK = Color3.fromRGB(200, 230, 255), Color3.fromRGB(196, 255, 228), Color3.fromRGB(2, 6, 12)
-        local BF_PAL = { BF_BLUE, BF_GREEN, BF_ICE, WHITE, BF_MINT }
-        local function bfGrad(parent, c1, c2, d1, d2)      -- comet: bright head -> dark tail -> second colour -> back to the head
-            return create("UIGradient", {
-                Color = ColorSequence.new({
-                    ColorSequenceKeypoint.new(0, WHITE), ColorSequenceKeypoint.new(0.16, c1), ColorSequenceKeypoint.new(0.4, d1),
-                    ColorSequenceKeypoint.new(0.55, BF_BLACK), ColorSequenceKeypoint.new(0.72, d2), ColorSequenceKeypoint.new(0.88, c2),
-                    ColorSequenceKeypoint.new(1, WHITE),
-                }), Parent = parent,
-            })
-        end
         local edge = create("UIStroke", { Thickness = 2.2, Color = WHITE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = orb })
-        local og = bfGrad(edge, BF_BLUE, BF_GREEN, BF_BLUE_D, BF_GREEN_D)
+        local og = gradient(edge, "GlowGrad")
         local ring2 = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(OS + 14, OS + 14), BackgroundTransparency = 1, ZIndex = 49, Parent = orb })
         corner(ring2, 100)
         local r2s = create("UIStroke", { Thickness = 1, Color = WHITE, Transparency = 0.35, Parent = ring2 })
-        local og2 = bfGrad(r2s, BF_GREEN, BF_BLUE, BF_GREEN_D, BF_BLUE_D)
+        local og2 = gradient(r2s, "GlowGrad")
 
         local R = OS / 2 + 5
         local arcs = {}
         for i = 1, 9 do
             local f = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Size = UDim2.fromOffset(2, 8), BorderSizePixel = 0, BackgroundTransparency = 1, ZIndex = 53, Parent = orb })
-            f.BackgroundColor3 = BF_PAL[(i - 1) % #BF_PAL + 1]
+            bind(f, "BackgroundColor3", "Accent")
             arcs[i] = { f = f, a = (i - 1) / 9 * math.pi * 2 }
         end
         local sparks = {}
         for i = 1, 3 do
-            local f = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Size = UDim2.fromOffset(5, 5), Rotation = 45, BorderSizePixel = 0, BackgroundColor3 = ({ BF_ICE, BF_GREEN, WHITE })[i], ZIndex = 53, Parent = orb })
+            local f = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Size = UDim2.fromOffset(5, 5), Rotation = 45, BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 53, Parent = orb })
             sparks[i] = f
         end
         animate(orb, function(t)
@@ -6535,13 +6456,13 @@ function Yqantg:CreateWindow(cfg)
         -- periodic strike: shockwave + one diagonal slash + jolt (like the intro's finishing hit)
         local function strike()
             if not orb.Parent then return end
-            local col = BF_PAL[math.random(#BF_PAL)]
+            local col = resolve("Accent")
             local ring = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(OS, OS), BackgroundTransparency = 1, ZIndex = 48, Parent = orb })
             corner(ring, 100)
             local rs = create("UIStroke", { Thickness = 4, Color = col, Parent = ring })
             tween(ring, 0.55, { Size = UDim2.fromOffset(OS + 70, OS + 70) }, Enum.EasingStyle.Quint)
             tween(rs, 0.55, { Transparency = 1, Thickness = 0.5 })
-            local sl = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 2), Rotation = -32, BackgroundColor3 = BF_ICE, BorderSizePixel = 0, ZIndex = 54, Parent = orb })
+            local sl = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 2), Rotation = -32, BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 54, Parent = orb })
             tween(sl, 0.12, { Size = UDim2.fromOffset(OS + 46, 2) }, Enum.EasingStyle.Quint)
             task.delay(0.1, function() tween(sl, 0.3, { BackgroundTransparency = 1 }) end)
             tween(osc, 0.08, { Scale = 1.2 })
