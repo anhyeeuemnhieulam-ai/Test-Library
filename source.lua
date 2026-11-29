@@ -1047,34 +1047,135 @@ local function glowStroke(p, thick, speed, tr, opt)
     return s, g, h
 end
 
--- Liquid Glass: frosted translucent body + glossy highlight on top + refraction rim (bright corners, clear middle)
--- o.radius = corner radius (default full pill) · o.nobg = leave the host's own background alone · o.strength = 0..1 (softer)
+----------------------------------------------------------------------
+-- Liquid Glass - matte gray (frosted, never white)
+-- The whole look is driven by Yqantg.Glass, so it can be tuned from one place:
+--   Tint  = colour of the frost            Hi   = light that catches the top edge (soft gray)
+--   Lo    = depth at the bottom            Edge = refraction rim
+--   Gloss = 0 (fully matte) .. 1 (glossy)  Body = how solid the smoky gray is (0 clear .. 1 solid)
+--   Veil  = transparency of the extra frost veil on hosts that have their own fill
+----------------------------------------------------------------------
+do
+    local def = {
+        Tint  = Color3.fromRGB(78, 80, 88),
+        Hi    = Color3.fromRGB(160, 162, 170),
+        Lo    = Color3.fromRGB(10, 10, 13),
+        Edge  = Color3.fromRGB(146, 148, 156),
+        Gloss = 0.45,
+        Body  = 0.34,
+        Veil  = 0.9,
+    }
+    Yqantg.Glass = Yqantg.Glass or {}
+    for k, v in pairs(def) do if Yqantg.Glass[k] == nil then Yqantg.Glass[k] = v end end
+end
+
+-- stop a themed property from being reset by theme changes (glass owns its own colours)
+local function unbind(inst, prop)
+    local list = Yqantg._themed
+    for i = #list, 1, -1 do
+        local e = list[i]
+        if e[1] == inst and e[2] == prop then table.remove(list, i) end
+    end
+end
+
+-- colour / opacity / rim sequences shared by both glass builders
+local function glassSeqs(st, gloss)
+    local G = Yqantg.Glass
+    local function T(v) return 1 - (1 - v) * st end          -- scale an alpha by the strength
+    local b = math.clamp(G.Body, 0.05, 0.9)                    -- how solid the smoky body is
+    local topA = math.clamp(0.14 + 0.26 * gloss, 0, 0.9)       -- opacity of the soft light along the top edge
+    local col = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, G.Hi),
+        ColorSequenceKeypoint.new(0.18, G.Tint),
+        ColorSequenceKeypoint.new(0.72, G.Tint:Lerp(G.Lo, 0.5)),
+        ColorSequenceKeypoint.new(1, G.Lo),
+    })
+    local alpha = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, T(1 - topA)),
+        NumberSequenceKeypoint.new(0.18, T(1 - b)),
+        NumberSequenceKeypoint.new(0.72, T(1 - b * 0.95)),
+        NumberSequenceKeypoint.new(1, T(1 - math.min(b * 1.15, 0.95))),
+    })
+    local c = 0.3 + (1 - gloss) * 0.25                         -- brightest point of the rim (matte = dimmer)
+    local rim = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, T(c)),
+        NumberSequenceKeypoint.new(0.3, T(0.84)),
+        NumberSequenceKeypoint.new(0.62, T(0.92)),
+        NumberSequenceKeypoint.new(1, T(math.min(c + 0.08, 1))),
+    })
+    return col, alpha, rim, T
+end
+
+-- Liquid Glass built from child frames (use on hosts WITHOUT a UIListLayout: buttons, pills, cards)
+-- o.radius = corner radius (default full pill) - o.nobg = leave the host's own fill alone
+-- o.strength = 0..1 (softer) - o.gloss = override Yqantg.Glass.Gloss - o.lite = no bottom light line
 local function liquidGlass(f, o)
     o = o or {}
+    local G = Yqantg.Glass
     local st = o.strength or 1
-    local function T(v) return 1 - (1 - v) * st end          -- scale an alpha by the strength
+    local gloss = o.gloss or G.Gloss
     local R = UDim.new(0, o.radius or 500)
-    local z = f.ZIndex
+    local z = math.max((o.z or f.ZIndex) - 1, 0)               -- glass sits UNDER the host's content
+    local col, alpha, rimA, T = glassSeqs(st, gloss)
     if not o.nobg then
-        f.BackgroundColor3 = o.tint or Color3.fromRGB(226, 236, 255)
-        f.BackgroundTransparency = o.alpha or 0.86
+        f.BackgroundColor3 = G.Tint
+        f.BackgroundTransparency = o.alpha or G.Veil
     end
+    -- lens body: soft gray light at the top fading to a darker bottom
     local body = create("Frame", { Name = "GlassBody", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0, BorderSizePixel = 0, ZIndex = z, Parent = f })
     create("UICorner", { CornerRadius = R, Parent = body })
-    create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, T(0.82)), NumberSequenceKeypoint.new(0.5, T(0.95)), NumberSequenceKeypoint.new(1, T(0.88)),
-    }), Parent = body })
+    create("UIGradient", { Rotation = 90, Color = col, Transparency = alpha, Parent = body })
+    -- faint top sheen (gray, not white)
     local spec = create("Frame", {
-        Name = "GlassSpec", AnchorPoint = Vector2.new(.5, 0), Position = UDim2.new(.5, 0, 0, 2), Size = UDim2.new(1, -16, 0.46, 0),
-        BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = z, Parent = f,
+        Name = "GlassSpec", AnchorPoint = Vector2.new(.5, 0), Position = UDim2.new(.5, 0, 0, 1.5), Size = UDim2.new(1, -14, 0.4, 0),
+        BackgroundColor3 = G.Hi, BorderSizePixel = 0, ZIndex = z, Parent = f,
     })
     create("UICorner", { CornerRadius = R, Parent = spec })
-    create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(T(0.55), 1), Parent = spec })
-    local rim = create("UIStroke", { Name = "GlassRim", Thickness = o.rim or 1.3, Color = WHITE, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = f })
-    create("UIGradient", { Rotation = 35, Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, T(0.05)), NumberSequenceKeypoint.new(0.28, T(0.78)), NumberSequenceKeypoint.new(0.62, T(0.9)), NumberSequenceKeypoint.new(1, T(0.1)),
-    }), Parent = rim })
+    create("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(T(1 - (0.04 + 0.14 * gloss)), 1), Parent = spec })
+    -- thin light caught on the bottom inner edge (the "liquid" look)
+    if not o.lite then
+        local floor = create("Frame", {
+            Name = "GlassFloor", AnchorPoint = Vector2.new(.5, 1), Position = UDim2.new(.5, 0, 1, -1.5), Size = UDim2.new(0.6, 0, 0, 1.5),
+            BackgroundColor3 = G.Hi, BorderSizePixel = 0, ZIndex = z, Parent = f,
+        })
+        create("UIGradient", { Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, T(0.82)), NumberSequenceKeypoint.new(1, 1),
+        }), Parent = floor })
+    end
+    -- refraction rim: lit corners, quiet middle
+    local rim = create("UIStroke", { Name = "GlassRim", Thickness = o.rim or 1.2, Color = G.Edge, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = f })
+    create("UIGradient", { Rotation = 35, Transparency = rimA, Parent = rim })
     return body, spec, rim
+end
+
+-- The same look built ONLY from the host's own properties (no child frames), so it is safe on hosts that
+-- use a UIListLayout / UIPadding: sections, element rows, docks, the top capsule.
+-- o.grad / o.stroke / o.strokeGrad = reuse the host's existing gradient / stroke / stroke gradient
+local function glassSkin(f, o)
+    o = o or {}
+    local G = Yqantg.Glass
+    local st = o.strength or 1
+    local gloss = o.gloss or G.Gloss
+    local col, alpha, rimA = glassSeqs(st, gloss)
+    unbind(f, "BackgroundColor3")
+    f.BackgroundColor3 = WHITE
+    f.BackgroundTransparency = 0
+    local g = o.grad
+    if not (g and g.Parent) then g = create("UIGradient", { Parent = f }) end
+    g.Name = "GlassShade"; g.Rotation = o.rotation or 90; g.Offset = Vector2.new(0, 0)
+    g.Color = col; g.Transparency = alpha
+    local s = o.stroke or f:FindFirstChildOfClass("UIStroke")
+    if s then
+        unbind(s, "Color")
+        s.Color = G.Edge
+        s.Transparency = 0
+        local sg = o.strokeGrad
+        if not (sg and sg.Parent) then sg = create("UIGradient", { Parent = s }) end
+        sg.Color = ColorSequence.new(WHITE)
+        sg.Rotation = 35
+        sg.Transparency = rimA
+    end
+    return g, s
 end
 
 -- click ripple (host must not use a UIListLayout and should clip descendants)
@@ -1290,6 +1391,7 @@ function Yqantg:Notify(o)
     })
     corner(card, 14)
     sheen(card, 20, 190)
+    liquidGlass(card, { nobg = true, radius = 14, strength = 0.85, lite = true })     -- notification = glass
     local _, _, spin = glowStroke(card, 1.2, 90, 0.2)
 
     local icon = create("Frame", {
@@ -1430,19 +1532,19 @@ local function playIntro(self)
     Compat.mountGui(g)
     local TextService = svc("TextService")
 
-    -- ===== BLACK FLASH (red) =============================================================
-    -- dark void -> cracking black lightning with red edges -> the title is slammed in with a
-    -- white/red impact flash, shockwaves, sparks and screen shake -> loading -> final strike
+    -- ===== BLACK FLASH (blue) ============================================================
+    -- dark void -> cracking black lightning with blue edges -> the title is slammed in with a
+    -- white/blue impact flash, shockwaves, sparks and screen shake -> loading -> final strike
     -- and a diagonal slash splits the screen open.   (tap / click after 1 s = skip)
     local TITLE = "YQANTG"
     local SUBTITLE = "Yqantg Library V" .. tostring(self.Version)
     local STEPS = { "igniting black flash", "condensing cursed energy", "building interface", "syncing assets", "ready" }
     local LOAD = 2.1                                  -- seconds of the loading phase
     local CY = -64                                    -- emblem centre (offset from middle of stage)
-    -- palette: electric blue + green over black / white (light and dark shades)
-    local CA, CB = Color3.fromRGB(58, 140, 255), Color3.fromRGB(46, 235, 140)          -- blue, green
-    local ICE = Color3.fromRGB(190, 224, 255)                                           -- light tint
-    local DEEP, BLK = Color3.fromRGB(4, 44, 84), Color3.fromRGB(2, 5, 10)               -- dark blue, near-black
+    -- palette "Blackflash Blue": electric blue + ice blue over black / white (light and dark shades)
+    local CA, CB = Color3.fromRGB(36, 112, 255), Color3.fromRGB(92, 196, 255)          -- electric blue, ice blue
+    local ICE = Color3.fromRGB(200, 228, 255)                                           -- light tint
+    local DEEP, BLK = Color3.fromRGB(4, 30, 96), Color3.fromRGB(2, 4, 12)              -- deep blue, near-black
     local FINAL_STRIKE = false                       -- true = bring back the big bolts / shake before the slash
     local function pick() return math.random() < 0.5 and CA or CB end
 
@@ -1523,11 +1625,11 @@ local function playIntro(self)
                 Position = UDim2.fromScale(0, top and 0 or .5), Size = UDim2.fromScale(1, .5), BackgroundColor3 = WHITE,
                 BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200, Parent = curtain,
             })
-            create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(2, 4, 9), Color3.fromRGB(3, 18, 28)), Rotation = top and 90 or -90, Parent = f })
+            create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(2, 4, 10), Color3.fromRGB(3, 9, 30)), Rotation = top and 90 or -90, Parent = f })
             return f
         end
         local topH, botH = half(true), half(false)
-        -- bright blade edge on the cut side of each half: top = blue, bottom = green
+        -- bright blade edge on the cut side of each half: top = electric blue, bottom = ice blue
         local edges = {}
         for i, h in ipairs({ topH, botH }) do
             local isTop = i == 1
@@ -1556,7 +1658,7 @@ local function playIntro(self)
             })
         end
 
-        ------------------------------------------------------------ vignette (red-black edges, pulses with the impacts)
+        ------------------------------------------------------------ vignette (blue-black edges, pulses with the impacts)
         local vig = {}
         for _, e in ipairs({ { 0, 0, 1, .34, 90 }, { 0, .66, 1, .34, -90 }, { 0, 0, .26, 1, 0 }, { .74, 0, .26, 1, 180 } }) do
             local f = create("Frame", {
@@ -1568,7 +1670,7 @@ local function playIntro(self)
         end
         local vigA, vigTarget = 1, 1
 
-        ------------------------------------------------------------ embers (rising red specks)
+        ------------------------------------------------------------ embers (rising blue specks)
         local embers = {}
         for i = 1, UserInputService.TouchEnabled and 22 or 40 do
             local sz = math.random() < 0.25 and 3 or 2
@@ -1598,7 +1700,7 @@ local function playIntro(self)
             })
         end
 
-        -- one black lightning bolt (red glow underneath, black core on top)
+        -- one black lightning bolt (blue glow underneath, black core on top)
         local function bolt(ang, len, big, ox, oy)
             local gc = pick()
             local dirx, diry = math.cos(ang), math.sin(ang)
@@ -1688,7 +1790,7 @@ local function playIntro(self)
             task.delay(d + 0.05, function() w:Destroy() end)
         end
 
-        ------------------------------------------------------------ horizon line (a thin red cut through the void)
+        ------------------------------------------------------------ horizon line (a thin blue cut through the void)
         local line = create("Frame", {
             AnchorPoint = Vector2.new(.5, .5), Position = px(0, CY), Size = UDim2.fromOffset(0, 1), BackgroundColor3 = CA,
             BorderSizePixel = 0, ZIndex = 4, Parent = stage,
@@ -1765,7 +1867,7 @@ local function playIntro(self)
         })
         local pulse = TweenService:Create(disc, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Size = UDim2.fromOffset(101, 101) })
 
-        ------------------------------------------------------------ title (stamped in on impact, red ghost for the glitch)
+        ------------------------------------------------------------ title (stamped in on impact, blue ghost for the glitch)
         local tHolder = create("Frame", {
             AnchorPoint = Vector2.new(.5, 0), Position = px(0, 52), Size = UDim2.fromOffset(0, 40), AutomaticSize = Enum.AutomaticSize.X,
             BackgroundTransparency = 1, ZIndex = 12, Parent = stage,
@@ -1790,7 +1892,7 @@ local function playIntro(self)
         })
         local stepL = create("TextLabel", {
             AnchorPoint = Vector2.new(.5, 0), Position = px(0, 126), Size = UDim2.fromOffset(320, 14), BackgroundTransparency = 1, Text = "",
-            TextSize = 11, Font = Enum.Font.Code, TextColor3 = Color3.fromRGB(196, 226, 236), ZIndex = 12, Parent = stage,
+            TextSize = 11, Font = Enum.Font.Code, TextColor3 = Color3.fromRGB(200, 226, 255), ZIndex = 12, Parent = stage,
         })
         local barBg = create("Frame", { AnchorPoint = Vector2.new(.5, 0), Position = px(0, 150), Size = UDim2.fromOffset(240, 3), BackgroundColor3 = CA, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 12, Parent = stage })
         local barFill = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13, Parent = barBg })
@@ -1912,7 +2014,7 @@ local function playIntro(self)
             tween(barBg, 0.4, { BackgroundTransparency = 0.82 }, Enum.EasingStyle.Quad)
             tween(pct, 0.4, { TextTransparency = 0 }, Enum.EasingStyle.Quad)
             barHead.BackgroundTransparency = 0
-            for i, L in ipairs(letters) do                -- one blue/green-white shimmer wave
+            for i, L in ipairs(letters) do                -- one blue-white shimmer wave
                 task.delay((i - 1) * 0.06, function()
                     if not alive then return end
                     tween(L.lb, 0.14, { Position = UDim2.fromOffset(0, -5), TextColor3 = CB }, Enum.EasingStyle.Quad)
@@ -2489,7 +2591,9 @@ local function newRow(section, height)
     if HY() then row.BackgroundTransparency = 0.38 end   -- frosted glass tile
     local sh = sheen(row, 90, 228)
     local st = stroke(row, "Stroke", 1, 0.66)
-    bevelGrad(st)
+    local stBev = bevelGrad(st)
+    local GL = HY()                                        -- every element row is matte-gray Liquid Glass
+    if GL then glassSkin(row, { grad = sh, stroke = st, strokeGrad = stBev, strength = 0.9 }) end
     -- HUD speed-lines on the right edge
     for n = 0, (HY() and -1 or 1) do
         local sl = create("Frame", {
@@ -2506,7 +2610,7 @@ local function newRow(section, height)
     })
     bind(pip, "BackgroundColor3", "Accent")
     row.MouseEnter:Connect(function()
-        tween(st, 0.18, { Color = resolve("Accent"), Transparency = 0.3 })
+        tween(st, 0.18, { Color = resolve("Accent"), Transparency = GL and 0 or 0.3 })
         tween(pip, 0.25, { Size = UDim2.fromOffset(3, 20) }, Enum.EasingStyle.Back)
         tween(pop, 0.3, { Scale = 1.01 }, Enum.EasingStyle.Back)
     end)
@@ -2516,7 +2620,7 @@ local function newRow(section, height)
         sh.Rotation = 90 + (rel - 0.5) * 70 * Yqantg.Depth
     end)
     row.MouseLeave:Connect(function()
-        tween(st, 0.2, { Color = resolve("Stroke"), Transparency = 0.66 })
+        tween(st, 0.2, { Color = GL and Yqantg.Glass.Edge or resolve("Stroke"), Transparency = GL and 0 or 0.66 })
         tween(pip, 0.2, { Size = UDim2.fromOffset(3, 0) })
         tween(pop, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
         tween(sh, 0.35, { Rotation = 90 })
@@ -4352,13 +4456,14 @@ function Tab:AddSection(o)
     })
     bind(frame, "BackgroundColor3", "Panel")
     if self.Window and self.Window._panels then
-        table.insert(self.Window._panels, { frame = frame, clear = o.NoHeader == true })
+        table.insert(self.Window._panels, { frame = frame, clear = o.NoHeader == true, glass = HY() and o.NoHeader ~= true })
         if self.Window._glass and not o.NoHeader then self.Window:_glass() end
     end
     corner(frame, 8)
     local fst = stroke(frame, "Stroke", 1, 0.55)
-    bevelGrad(fst)
-    sheen(frame, 90, 218)
+    local fbev = bevelGrad(fst)
+    local fsh = sheen(frame, 90, 218)
+    if HY() and not o.NoHeader then glassSkin(frame, { grad = fsh, stroke = fst, strokeGrad = fbev, strength = 0.7 }) end   -- section card = glass
     local fscale = create("UIScale", { Parent = frame })
     self._secs = self._secs or {}
     self._secs[#self._secs + 1] = fscale
@@ -5139,9 +5244,11 @@ function Yqantg:CreateWindow(cfg)
         local pill = create("Frame", { Name = "Capsule", Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 0, 38), BorderSizePixel = 0, ZIndex = 0, Parent = top })
         bind(pill, "BackgroundColor3", "Side")
         corner(pill, 100)
-        bevelGrad(stroke(pill, "Stroke", 1, 0.4))
-        sheen(pill, 0, 215)
-        Window._pill = pill
+        local pst = stroke(pill, "Stroke", 1, 0.4)
+        local pbev = bevelGrad(pst)
+        local psh = sheen(pill, 0, 215)
+        glassSkin(pill, { grad = psh, stroke = pst, strokeGrad = pbev, strength = 0.9 })   -- capsule = glass
+        Window._pill = pill; Window._pillGlass = true
         if FL() then
             -- champagne hairline under the title row, fading out at both ends
             local hair = create("Frame", { AnchorPoint = Vector2.new(.5, 1), Position = UDim2.new(.5, 0, 1, -1), Size = UDim2.new(1, -24, 0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2, Parent = top })
@@ -5400,12 +5507,15 @@ function Yqantg:CreateWindow(cfg)
 
     local side = create("Frame", { Size = UDim2.new(0, SIDE, 1, 0), BorderSizePixel = 0, Parent = Body })
     bind(side, "BackgroundColor3", "Side")
-    sheen(side, 90, 205)
+    local sideSh = sheen(side, 90, 205)
     if HY() then
         -- floating dock: detached, rounded, gap to the content card
         side.Position = UDim2.fromOffset(FL() and 6 or 0, 2); side.Size = UDim2.new(0, SIDE - 6, 1, -8)
         corner(side, 20)
-        bevelGrad(stroke(side, "Stroke", 1, 0.4))
+        local sideSt = stroke(side, "Stroke", 1, 0.4)
+        local sideBev = bevelGrad(sideSt)
+        glassSkin(side, { grad = sideSh, stroke = sideSt, strokeGrad = sideBev, strength = 0.85 })   -- dock = glass
+        Window._sideGlass = true
         if FL() then
             local vh = create("Frame", { Position = UDim2.new(0, SIDE - 4, 0, 12), Size = UDim2.new(0, 1, 1, -28), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2, Parent = Body })
             local g = gradient(vh, "AccentGrad", NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 1) }))
@@ -5521,6 +5631,7 @@ function Yqantg:CreateWindow(cfg)
     bind(panel, "BackgroundColor3", "Side")
     corner(panel, 8)
     sheen(panel, 70, 150)
+    liquidGlass(panel, { nobg = true, radius = HY() and 14 or 8, strength = 0.9 })     -- settings popup = glass
     glowStroke(panel, 1.4, 60, 0.15, { gate = function() return panelOpen end })
 
     -- header
@@ -5548,7 +5659,7 @@ function Yqantg:CreateWindow(cfg)
     corner(pClose, 500)
     liquidGlass(pClose)
     local pcx = drawIcon(pClose, "cross", { size = 11, color = "SubText", z = 32, thick = 1.8 })
-    pClose.MouseEnter:Connect(function() tween(pClose, 0.15, { BackgroundColor3 = WHITE, BackgroundTransparency = 0.1 }); iconTween(pcx, 0.15, BLACK) end)
+    pClose.MouseEnter:Connect(function() tween(pClose, 0.15, { BackgroundColor3 = Yqantg.Glass.Hi, BackgroundTransparency = 0.3 }); iconTween(pcx, 0.15, BLACK) end)
     pClose.MouseLeave:Connect(function() tween(pClose, 0.15, { BackgroundColor3 = resolve("Element"), BackgroundTransparency = 0.86 }); iconTween(pcx, 0.15, resolve("SubText")) end)
     local sep = create("Frame", { Position = UDim2.fromOffset(0, 43), Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, ZIndex = 31, Parent = panel })
     bind(sep, "BackgroundColor3", "Stroke")
@@ -6261,16 +6372,18 @@ function Yqantg:CreateWindow(cfg)
             if st then st.Enabled = enabled end
         end
         Main.BackgroundTransparency = HY() and 1 or 0
-        if Window._pill then Window._pill.BackgroundTransparency = fl and 1 or 0.22; rim(Window._pill, not fl) end
+        if Window._pill and not Window._pillGlass then Window._pill.BackgroundTransparency = fl and 1 or 0.22; rim(Window._pill, not fl) end
         for _, p in ipairs(Window._panels) do
-            if p.frame.Parent then
+            if p.frame.Parent and not p.glass then            -- glass sections draw themselves (gradient fill + rim)
                 p.frame.BackgroundTransparency = (p.clear or fl) and 1 or (on and 0.35 or 0)
                 rim(p.frame, not fl)
             end
         end
-        side.BackgroundTransparency = fl and 1 or (on and 0.22 or 0)
+        if not Window._sideGlass then
+            side.BackgroundTransparency = fl and 1 or (on and 0.22 or 0)
+            rim(side, not fl)
+        end
         top.BackgroundTransparency  = HY() and 1 or (on and 0.25 or 0)
-        rim(side, not fl)
         if HY() then content.BackgroundTransparency = fl and 1 or 0.3; rim(content, not fl) end
     end
     function Window:SetBackgroundTransparency(t)
