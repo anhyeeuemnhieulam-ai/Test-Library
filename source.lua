@@ -4,6 +4,13 @@
     ║  Layered depth · parallax · 3D keycaps · glass    ║
     ╚══════════════════════════════════════════════════╝
 
+    NEW: HyperOS 4 style (default)  ·  Yqantg.Style = "HyperOS" | "Classic"
+      • Soft Light Glass: translucent frosted window, big squircle corners, light-refraction rim
+      • Pill buttons, iOS-style round toggles, no neon slashes / brackets
+      • Dynamic Island on top of the screen: live clock, expands for notifications / open / close
+        Yqantg:IslandShow(title, text, seconds)      off:  Yqantg.Island = false
+      • Themes: HyperOS (blue) / HyperOS Rose / HyperOS Mint
+
     NEW in 3.0 (NEON ANIME edition)
       • Outer HUD: everything now lives OUTSIDE the window frame too - corner brackets, title plate,
         status tag, drifting sparks and two anime photo stacks (boy left / girl right, click = shuffle,
@@ -325,7 +332,9 @@ local Yqantg = {
     Flags        = {},
     Options      = {},
     Windows      = {},
-    CurrentTheme = "Kurenai",
+    CurrentTheme = "HyperOS",
+    Style        = "HyperOS", -- "HyperOS" (soft light glass) | "Classic" (old neon look)
+    Island       = true,      -- Dynamic Island pill at the top of the screen
     ConfigFolder = "YqantgUI",
     _themed  = {},
     _refresh = {},
@@ -485,8 +494,15 @@ Yqantg.Themes.Raiden = th(C(186, 104, 255), C(255, 214, 90), C(215, 150, 255), C
     C(8, 5, 14), C(13, 9, 21), C(19, 14, 30), C(27, 20, 42), C(76, 52, 110), C(246, 240, 255), C(150, 134, 176))
 Yqantg.Themes.Oni = th(C(255, 62, 62), C(255, 150, 40), C(255, 110, 70), C(26, 2, 2), C(160, 28, 28), C(26, 8, 8),
     C(9, 5, 5), C(15, 8, 8), C(22, 12, 12), C(32, 18, 18), C(96, 44, 40), C(255, 242, 238), C(176, 140, 134))
+-- HyperOS 4 "soft light glass" themes
+Yqantg.Themes.HyperOS = th(C(122, 172, 255), C(196, 142, 255), C(255, 255, 255), C(96, 116, 180), C(74, 112, 224), C(30, 40, 92),
+    C(14, 18, 34), C(20, 26, 48), C(30, 38, 66), C(42, 52, 86), C(120, 140, 200), C(244, 247, 255), C(152, 166, 204))
+Yqantg.Themes["HyperOS Rose"] = th(C(255, 134, 184), C(255, 178, 130), C(255, 255, 255), C(170, 100, 140), C(224, 84, 140), C(80, 28, 56),
+    C(26, 14, 24), C(36, 20, 34), C(50, 30, 48), C(66, 42, 64), C(190, 130, 168), C(255, 244, 250), C(196, 156, 184))
+Yqantg.Themes["HyperOS Mint"] = th(C(112, 236, 204), C(112, 190, 255), C(255, 255, 255), C(90, 160, 150), C(52, 190, 160), C(18, 64, 70),
+    C(10, 22, 26), C(14, 32, 38), C(22, 46, 54), C(32, 62, 72), C(100, 170, 170), C(240, 255, 252), C(140, 186, 184))
 -- order shown in Settings > THEME (themes added later by you are appended alphabetically)
-Yqantg.ThemeOrder = { "Kurenai", "Shinobi", "Raiden", "Oni", "Onyx", "Steel", "Obsidian", "Eclipse", "Graphite", "Crimson", "Ocean", "Emerald", "Violet", "Sunset", "Sakura", "Gold", "Cyber", "Midnight", "Mint" }
+Yqantg.ThemeOrder = { "HyperOS", "HyperOS Rose", "HyperOS Mint", "Kurenai", "Shinobi", "Raiden", "Oni", "Onyx", "Steel", "Obsidian", "Eclipse", "Graphite", "Crimson", "Ocean", "Emerald", "Violet", "Sunset", "Sakura", "Gold", "Cyber", "Midnight", "Mint" }
 
 -- status = shades of white / grey (the icons tell them apart)
 local Status = {
@@ -885,8 +901,13 @@ function Yqantg:_startAnimator()
     end)
 end
 
+local function HY() return Yqantg.Style ~= "Classic" end
+
 local function corner(p, r)
-    return create("UICorner", { CornerRadius = UDim.new(0, r or 8), Parent = p })
+    r = r or 8
+    -- HyperOS = bigger, softer squircle corners (full circles / pills are left alone)
+    if HY() and r <= 20 then r = math.min(math.floor(r * 1.75 + 0.5), 22) end
+    return create("UICorner", { CornerRadius = UDim.new(0, r), Parent = p })
 end
 
 local function stroke(p, key, thickness, transparency)
@@ -1263,6 +1284,9 @@ function Yqantg:Notify(o)
     self:_ensureGui()
     self:_sfx("Notify")
     local st = Status[o.Type or "Info"] or Status.Info
+    if self.Island ~= false and HY() then
+        pcall(function() self:IslandShow(o.Title or st[3], o.Content or "", math.min(o.Duration or 4, 3.5)) end)
+    end
     local duration = o.Duration or 4
     self._notifCount = (self._notifCount or 0) + 1
     local BLACK = Color3.new(0, 0, 0)
@@ -2451,11 +2475,12 @@ local function newRow(section, height)
     bind(row, "BackgroundColor3", "Element")
     row.ClipsDescendants = true
     corner(row, 6)
+    if HY() then row.BackgroundTransparency = 0.38 end   -- frosted glass tile
     local sh = sheen(row, 90, 228)
     local st = stroke(row, "Stroke", 1, 0.66)
     bevelGrad(st)
     -- HUD speed-lines on the right edge
-    for n = 0, 1 do
+    for n = 0, (HY() and -1 or 1) do
         local sl = create("Frame", {
             AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(1, -10 - n * 8, .5, 0), Size = UDim2.fromOffset(2 - n, 56),
             Rotation = 20, BackgroundTransparency = 0.9 + n * 0.04, BorderSizePixel = 0, Parent = row,
@@ -2596,6 +2621,7 @@ function Section:AddButton(o)
     })
     bind(btn, "BackgroundColor3", "Element")
     corner(btn, 6)
+    if HY() then btn.BackgroundTransparency = 0.35 end
     local bst, _, bh = glowStroke(btn, 1.2, 80, 0.55, { idle = true, gate = gateOf(self) })
     local bs = create("UIScale", { Parent = btn })
 
@@ -2611,10 +2637,20 @@ function Section:AddButton(o)
         Rotation = 18, BorderSizePixel = 0, ZIndex = 4, Parent = plate,
     })
     bind(cut, "BackgroundColor3", "Element")
-    local chev = drawIcon(plate, "right", { size = 10, color = BLACK, pos = UDim2.new(0, 12, .5, 0), thick = 1.9, z = 5 })
+    local CX0, CX1 = 12, 16
+    if HY() then
+        -- HyperOS: no slash plate, a round accent badge with the chevron instead
+        plate.BackgroundTransparency = 1
+        cut.Visible = false
+        CX0, CX1 = 19, 22
+        local badge = create("Frame", { AnchorPoint = Vector2.new(0, .5), Position = UDim2.new(0, 8, .5, 0), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 4, Parent = plate })
+        corner(badge, 100)
+        gradient(badge, "AccentGrad").Rotation = 45
+    end
+    local chev = drawIcon(plate, "right", { size = 10, color = HY() and WHITE or BLACK, pos = UDim2.new(0, CX0, .5, 0), thick = 1.9, z = 5 })
 
     -- speed lines on the right (decoration)
-    for n = 0, 2 do
+    for n = 0, (HY() and -1 or 2) do
         local sl = create("Frame", {
             AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(1, -14 - n * 7, .5, 0), Size = UDim2.new(0, 2, 1.6, 0),
             Rotation = 18, BackgroundColor3 = WHITE, BackgroundTransparency = 0.9 - n * 0.02, BorderSizePixel = 0, ZIndex = 3, Parent = btn,
@@ -2635,7 +2671,7 @@ function Section:AddButton(o)
         tween(bst, 0.2, { Transparency = 0 })
         tween(fill, 0.35, { Size = UDim2.new(1, 0, 1, 0) }, Enum.EasingStyle.Quint)
         tween(plate, 0.25, { Size = UDim2.new(0, 38, 1, 0) }, Enum.EasingStyle.Back)
-        tween(chev, 0.25, { Position = UDim2.new(0, 16, .5, 0) }, Enum.EasingStyle.Back)
+        tween(chev, 0.25, { Position = UDim2.new(0, CX1, .5, 0) }, Enum.EasingStyle.Back)
         tween(l, 0.25, { Position = UDim2.fromOffset(50, 0) }, Enum.EasingStyle.Back)
     end)
     btn.MouseLeave:Connect(function()
@@ -2643,7 +2679,7 @@ function Section:AddButton(o)
         tween(bst, 0.25, { Transparency = 0.55 })
         tween(fill, 0.3, { Size = UDim2.new(0, 0, 1, 0) }, Enum.EasingStyle.Quint)
         tween(plate, 0.25, { Size = UDim2.new(0, 30, 1, 0) }, Enum.EasingStyle.Back)
-        tween(chev, 0.25, { Position = UDim2.new(0, 12, .5, 0) }, Enum.EasingStyle.Back)
+        tween(chev, 0.25, { Position = UDim2.new(0, CX0, .5, 0) }, Enum.EasingStyle.Back)
         tween(l, 0.25, { Position = UDim2.fromOffset(44, 0) }, Enum.EasingStyle.Back)
         tween(bs, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
     end)
@@ -2674,25 +2710,27 @@ function Section:AddToggle(o)
     gradient(tint, "AccentGrad", NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 1) }))
     local edge = create("Frame", { Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, Parent = row })
     gradient(edge, "AccentGrad").Rotation = 90
+    if HY() then edge.Visible = false end
 
     local l = text(row, o.Name or "Toggle", 13)
     l.Position = UDim2.fromOffset(12, 0); l.Size = UDim2.new(1, tiles and -62 or -108, 1, 0)
 
     local track = create("Frame", {
         AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -10, .5, 0),
-        Size = UDim2.fromOffset(38, 18), BorderSizePixel = 0, Parent = row,
+        Size = HY() and UDim2.fromOffset(44, 24) or UDim2.fromOffset(38, 18), BorderSizePixel = 0, Parent = row,
     })
     bind(track, "BackgroundColor3", "Panel")
-    corner(track, 4)
+    corner(track, HY() and 100 or 4)
     local tfill = create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, Parent = track })
-    corner(tfill, 4)
+    corner(tfill, HY() and 100 or 4)
     gradient(tfill, "AccentGrad")
     local ts = stroke(track, "Stroke", 1, 0.2)
     local knob = create("Frame", {
-        AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(0, 11, .5, 0), Size = UDim2.fromOffset(10, 10),
-        Rotation = 45, BorderSizePixel = 0, ZIndex = 2, Parent = track,
+        AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(0, HY() and 14 or 11, .5, 0),
+        Size = HY() and UDim2.fromOffset(18, 18) or UDim2.fromOffset(10, 10),
+        Rotation = HY() and 0 or 45, BorderSizePixel = 0, ZIndex = 2, Parent = track,
     })
-    corner(knob, 2)
+    corner(knob, HY() and 100 or 2)
 
     local tag = text(row, "", 10, "SubText", Enum.Font.GothamBold)
     tag.AnchorPoint = Vector2.new(1, .5); tag.Position = UDim2.new(1, -56, .5, 0)
@@ -2710,10 +2748,11 @@ function Section:AddToggle(o)
         tag.Text = on and "ON" or "OFF"
         tween(tag, d, { TextColor3 = on and resolve("Accent") or resolve("SubText") })
         tween(l, d, { TextColor3 = on and resolve("Accent") or resolve("Text") })
+        local k = HY() and 14 or 11
         tween(knob, anim and 0.4 or 0, {
-            Position = on and UDim2.new(1, -11, .5, 0) or UDim2.new(0, 11, .5, 0),
-            BackgroundColor3 = on and BLACK or resolve("SubText"),
-            Rotation = on and 225 or 45,
+            Position = on and UDim2.new(1, -k, .5, 0) or UDim2.new(0, k, .5, 0),
+            BackgroundColor3 = HY() and WHITE or (on and BLACK or resolve("SubText")),
+            Rotation = HY() and 0 or (on and 225 or 45),
         }, Enum.EasingStyle.Back)
     end
     onTheme(function() render(false) end)
@@ -4436,6 +4475,103 @@ end
 ----------------------------------------------------------------------
 -- Window
 ----------------------------------------------------------------------
+----------------------------------------------------------------------
+-- Dynamic Island (HyperOS 4 "Status Island"): black pill at the top centre of the screen.
+-- Idle = live clock. Expands with a springy animation for notifications / open / close.
+----------------------------------------------------------------------
+function Yqantg:_buildIsland()
+    if self._island and self._island.pill.Parent then return self._island end
+    local gui = self:_ensureGui()
+    local IW, IH, EW, EH = 112, 32, 272, 62
+    local pill = create("TextButton", {
+        Name = "YqantgIsland", AnchorPoint = Vector2.new(.5, 0), Position = UDim2.new(.5, 0, 0, 10),
+        Size = UDim2.fromOffset(IW, IH), BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0,
+        AutoButtonColor = false, Text = "", ClipsDescendants = true, ZIndex = 80, Parent = gui,
+    })
+    corner(pill, 100)
+    local pst = create("UIStroke", { Thickness = 1, Transparency = 0.86, Color = WHITE, Parent = pill })
+    local ps = create("UIScale", { Parent = pill })
+
+    -- idle: accent dot + live time
+    local dot = create("Frame", { AnchorPoint = Vector2.new(0, .5), Position = UDim2.new(0, 12, .5, 0), Size = UDim2.fromOffset(8, 8), BorderSizePixel = 0, ZIndex = 81, Parent = pill })
+    bind(dot, "BackgroundColor3", "Accent"); corner(dot, 100)
+    local clock = create("TextLabel", {
+        AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -12, .5, 0), Size = UDim2.fromOffset(70, 20), BackgroundTransparency = 1,
+        Text = "", TextColor3 = WHITE, TextSize = 14, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 81, Parent = pill,
+    })
+    -- expanded: round icon + title + text
+    local icon = create("Frame", { Position = UDim2.fromOffset(14, 13), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 81, Parent = pill })
+    corner(icon, 100); gradient(icon, "AccentGrad").Rotation = 45
+    local iconDot = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 82, Parent = icon })
+    corner(iconDot, 100)
+    local ttl = create("TextLabel", {
+        Position = UDim2.fromOffset(60, 11), Size = UDim2.new(1, -72, 0, 18), BackgroundTransparency = 1, Text = "", TextTransparency = 1,
+        TextColor3 = WHITE, TextSize = 14, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 81, Parent = pill,
+    })
+    local body = create("TextLabel", {
+        Position = UDim2.fromOffset(60, 30), Size = UDim2.new(1, -72, 0, 20), BackgroundTransparency = 1, Text = "", TextTransparency = 1,
+        TextColor3 = Color3.fromRGB(176, 180, 192), TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 81, Parent = pill,
+    })
+
+    local I = { pill = pill, open = false, tok = 0 }
+    self._island = I
+
+    local function setOpen(on, t, b, secs)
+        I.open = on
+        I.tok = I.tok + 1
+        local my = I.tok
+        if on then
+            ttl.Text = t or ""; body.Text = b or ""
+            -- springy expand (overshoots a little like the real island)
+            tween(pill, 0.5, { Size = UDim2.fromOffset(EW, (b and b ~= "") and EH or 44) }, Enum.EasingStyle.Back)
+            tween(pst, 0.3, { Transparency = 0.7 })
+            tween(clock, 0.15, { TextTransparency = 1 }); tween(dot, 0.15, { BackgroundTransparency = 1 })
+            tween(icon, 0.3, { BackgroundTransparency = 0 }); tween(iconDot, 0.3, { BackgroundTransparency = 0 })
+            task.delay(0.12, function()
+                if I.tok == my then tween(ttl, 0.25, { TextTransparency = 0 }); tween(body, 0.3, { TextTransparency = 0 }) end
+            end)
+            task.delay(secs or 2.5, function() if I.tok == my then setOpen(false) end end)
+        else
+            tween(ttl, 0.12, { TextTransparency = 1 }); tween(body, 0.12, { TextTransparency = 1 })
+            tween(icon, 0.2, { BackgroundTransparency = 1 }); tween(iconDot, 0.2, { BackgroundTransparency = 1 })
+            tween(pill, 0.45, { Size = UDim2.fromOffset(IW, IH) }, Enum.EasingStyle.Back)
+            tween(pst, 0.3, { Transparency = 0.86 })
+            task.delay(0.2, function()
+                if I.tok == my then tween(clock, 0.25, { TextTransparency = 0 }); tween(dot, 0.25, { BackgroundTransparency = 0 }) end
+            end)
+        end
+    end
+    function I.Show(t, b, secs) setOpen(true, t, b, secs) end
+    function I.Hide() setOpen(false) end
+
+    -- tap the island: peek (title, version, date); tap again while open to fold it back
+    pill.MouseButton1Click:Connect(function()
+        if I.open then setOpen(false)
+        else setOpen(true, "Yqantg Hub  v" .. tostring(self.Version), os.date("%A  ·  %d/%m/%Y"), 3) end
+    end)
+    pill.MouseButton1Down:Connect(function() tween(ps, 0.1, { Scale = 0.94 }) end)
+    pill.MouseButton1Up:Connect(function() tween(ps, 0.3, { Scale = 1 }, Enum.EasingStyle.Back) end)
+
+    local last = ""
+    animate(pill, function()
+        local now = os.date("%H:%M")
+        if now ~= last then last = now; clock.Text = now end
+        local on = self.Island ~= false and HY()
+        if pill.Visible ~= on then pill.Visible = on end
+    end)
+    clock.Text = os.date("%H:%M")
+    -- pop in on load
+    ps.Scale = 0.2
+    tween(ps, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+    return I
+end
+
+function Yqantg:IslandShow(title, text, secs)
+    if self.Island == false then return end
+    local I = self:_buildIsland()
+    I.Show(tostring(title or ""), text and tostring(text) or "", secs)
+end
+
 function Yqantg:CreateWindow(cfg)
     cfg = cfg or {}
     local gui = self:_ensureGui()
@@ -4459,6 +4595,7 @@ function Yqantg:CreateWindow(cfg)
     local slab = create("Frame", { Position = UDim2.fromOffset(0, 7), Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 1, Parent = Root })
     bind(slab, "BackgroundColor3", "Side")
     corner(slab, 8)
+    if HY() then slab.Visible = false; slab2.Visible = false end   -- translucent glass has no extruded slabs
     local Main = create("CanvasGroup", { Name = "Face", Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 2, Parent = Root })
     bind(Main, "BackgroundColor3", "Bg")
     corner(Main, 8)
@@ -4586,6 +4723,10 @@ function Yqantg:CreateWindow(cfg)
             bind(dot, "BackgroundColor3", "Accent"); corner(dot, 3)
             local tagL = text(tagF, "ANIME  EDITION", 9, "SubText", Enum.Font.GothamBold)
             tagL.Position = UDim2.fromOffset(20, 0); tagL.Size = UDim2.new(1, -24, 1, 0)
+            if HY() then
+                for _, b in ipairs(brackets) do b[1].Visible = false; b[2].Visible = false end
+                plate.Visible = false; ver.Visible = false; tagF.Visible = false
+            end
 
             -- photo stacks
             local function cardGender(side)
@@ -4952,6 +5093,82 @@ function Yqantg:CreateWindow(cfg)
             tween(scale, 0.45, { Scale = Window._scale }, Enum.EasingStyle.Back)
         end
     end)
+
+    ------------------------------------------------ analog clock (real time, top bar, right side)
+    do
+        local D = 42                                   -- dial diameter
+        local dial = create("Frame", {
+            Name = "Clock", AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -84, .5, 0),
+            Size = UDim2.fromOffset(D, D), BackgroundColor3 = Color3.fromRGB(10, 10, 12), BorderSizePixel = 0, ZIndex = 5, Parent = top,
+        })
+        corner(dial, D)
+        local ring = create("UIStroke", { Thickness = 1.6, Transparency = 0.15, Color = WHITE, Parent = dial })
+        bind(ring, "Color", "Accent")
+        -- soft inner gloss so the black face has depth
+        local gloss = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .3), Size = UDim2.fromScale(.7, .4), BackgroundColor3 = WHITE, BackgroundTransparency = 0.93, BorderSizePixel = 0, ZIndex = 5, Parent = dial })
+        corner(gloss, 100)
+
+        -- 12 tick marks (long at 3/6/9/12 are replaced by numerals)
+        for h = 0, 11 do
+            local a = math.rad(h * 30)
+            if h % 3 == 0 then
+                create("TextLabel", {
+                    AnchorPoint = Vector2.new(.5, .5), Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1, ZIndex = 6,
+                    Position = UDim2.new(.5, math.sin(a) * 14.2, .5, -math.cos(a) * 14.2),
+                    Text = tostring(h == 0 and 12 or h), TextSize = 10, Font = Enum.Font.GothamBlack, TextColor3 = WHITE,
+                    TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, Parent = dial,
+                })
+            else
+                local tk = create("Frame", {
+                    AnchorPoint = Vector2.new(.5, .5), Position = UDim2.new(.5, math.sin(a) * 16.5, .5, -math.cos(a) * 16.5),
+                    Size = UDim2.fromOffset(2, 2), BackgroundColor3 = Color3.fromRGB(190, 190, 195), BorderSizePixel = 0, ZIndex = 6, Parent = dial,
+                })
+                corner(tk, 2)
+            end
+        end
+
+        -- a hand = full-size transparent holder rotated around the dial centre, with the visible bar inside
+        local function hand(len, thick, color, z)
+            local h = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = z, Parent = dial })
+            local bar = create("Frame", { AnchorPoint = Vector2.new(.5, 1), Position = UDim2.new(.5, 0, .5, 1), Size = UDim2.fromOffset(thick, len), BackgroundColor3 = color, BorderSizePixel = 0, ZIndex = z, Parent = h })
+            corner(bar, thick)
+            return h
+        end
+        local hHand = hand(8, 2.4, WHITE, 7)
+        local mHand = hand(12, 1.8, WHITE, 8)
+        local sHand = hand(14, 1, Color3.fromRGB(255, 60, 70), 9)
+        local pivot = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(5, 5), BackgroundColor3 = Color3.fromRGB(255, 60, 70), BorderSizePixel = 0, ZIndex = 10, Parent = dial })
+        corner(pivot, 5)
+
+        -- digital readout beside the dial (hidden when the window is narrow)
+        local dig = create("TextLabel", {
+            AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -132, .5, -6), Size = UDim2.fromOffset(62, 16), BackgroundTransparency = 1,
+            Text = "", TextSize = 13, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 5, Parent = top,
+        })
+        bind(dig, "TextColor3", "Text")
+        local dat = create("TextLabel", {
+            AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -132, .5, 9), Size = UDim2.fromOffset(62, 12), BackgroundTransparency = 1,
+            Text = "", TextSize = 10, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 5, Parent = top,
+        })
+        bind(dat, "TextColor3", "SubText")
+
+        local lastSec = -1
+        local function tickClock()
+            local d = os.date("*t")
+            if d.sec == lastSec then return end
+            lastSec = d.sec
+            sHand.Rotation = d.sec * 6
+            mHand.Rotation = d.min * 6 + d.sec * 0.1
+            hHand.Rotation = (d.hour % 12) * 30 + d.min * 0.5
+            dig.Text = string.format("%02d:%02d:%02d", d.hour, d.min, d.sec)
+            dat.Text = string.format("%02d/%02d/%04d", d.day, d.month, d.year)
+            local wide = (top.AbsoluteSize.X / math.max(scale.Scale, 0.01)) >= 440
+            dig.Visible = wide; dat.Visible = wide
+            dial.Visible = (top.AbsoluteSize.X / math.max(scale.Scale, 0.01)) >= 330
+        end
+        tickClock()
+        animate(dial, tickClock, vgate)
+    end
 
     -- shimmering line under the topbar
     local line = create("Frame", { Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = top })
@@ -5691,6 +5908,9 @@ function Yqantg:CreateWindow(cfg)
         if Window._flash then task.delay(0.1, Window._flash) end
         Yqantg:_syncBlur()
         Yqantg:_sfx("Open")
+        if Yqantg.Island ~= false and HY() then
+            pcall(function() Yqantg:IslandShow(tostring(cfg.Title or "Yqantg Hub"), "Menu opened", 2) end)
+        end
         -- staggered pop-in of top bar / tabs / sections
         for i, p in ipairs(popItems) do
             task.delay(0.22 + i * 0.06, function() if my == tok then tween(p, 0.5, { Scale = 1 }, Enum.EasingStyle.Back) end end)
@@ -5731,6 +5951,9 @@ function Yqantg:CreateWindow(cfg)
         tween(glow, 0.3, { Thickness = 0.5 })
         Yqantg:_syncBlur()
         Yqantg:_sfx("Close")
+        if Yqantg.Island ~= false and HY() then
+            pcall(function() Yqantg:IslandShow(tostring(cfg.Title or "Yqantg Hub"), "Hidden  ·  tap the mini to reopen", 2) end)
+        end
         task.delay(0.48, function()
             if my ~= tok then return end
             Root.Visible = false
@@ -5813,7 +6036,8 @@ function Yqantg:CreateWindow(cfg)
     Window._bgAlpha = 0.6
     Window._panels = {}
     function Window:_glass()
-        local on = bgImg.Visible
+        local on = bgImg.Visible or HY()
+        Main.BackgroundTransparency = HY() and 0.18 or 0
         for _, p in ipairs(Window._panels) do
             if p.frame.Parent then p.frame.BackgroundTransparency = p.clear and 1 or (on and 0.35 or 0) end
         end
@@ -6876,6 +7100,7 @@ function Yqantg:CreateWindow(cfg)
 
     -- entrance: same 3D choreography as re-opening the window
     Window.Root = Root
+    Window:_glass()
     intro()
 
     return Window
