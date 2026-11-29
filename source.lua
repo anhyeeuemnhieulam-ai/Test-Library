@@ -2672,6 +2672,7 @@ function Section:AddButton(o)
     if HY() then btn.BackgroundTransparency = 0.35 end
     local bst, _, bh = glowStroke(btn, 1.2, 80, 0.55, { idle = true, gate = gateOf(self) })
     local bs = create("UIScale", { Parent = btn })
+    ROWPOP[wrap] = bs
 
     -- accent fill that sweeps in from the left on hover
     local fill = create("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 0.8, BorderSizePixel = 0, ZIndex = 2, Parent = btn })
@@ -5058,6 +5059,7 @@ function Yqantg:CreateWindow(cfg)
     bind(cx, "TextColor3", "SubText")
     local minBtn = topButton(42)
     bar(minBtn, 0, 0, 10, 2)
+    minBtn.Visible = false   -- removed: the X button now folds the menu into the mini avatar
     -- settings gear: centre of the top bar. hover = metallic black/white sheen + spin, hold = fast spin + glow
     local panelOpen, setPanel = false, nil
 
@@ -5172,7 +5174,7 @@ function Yqantg:CreateWindow(cfg)
     do
         local D = 42                                   -- dial diameter
         local dial = create("Frame", {
-            Name = "Clock", AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -84, .5, 0),
+            Name = "Clock", AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -52, .5, 0),
             Size = UDim2.fromOffset(D, D), BackgroundColor3 = Color3.fromRGB(10, 10, 12), BorderSizePixel = 0, ZIndex = 5, Parent = top,
         })
         corner(dial, D)
@@ -5216,12 +5218,12 @@ function Yqantg:CreateWindow(cfg)
 
         -- digital readout beside the dial (hidden when the window is narrow)
         local dig = create("TextLabel", {
-            AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -132, .5, -6), Size = UDim2.fromOffset(62, 16), BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -100, .5, -6), Size = UDim2.fromOffset(62, 16), BackgroundTransparency = 1,
             Text = "", TextSize = 13, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 5, Parent = top,
         })
         bind(dig, "TextColor3", "Text")
         local dat = create("TextLabel", {
-            AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -132, .5, 9), Size = UDim2.fromOffset(62, 12), BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, .5), Position = UDim2.new(1, -100, .5, 9), Size = UDim2.fromOffset(62, 12), BackgroundTransparency = 1,
             Text = "", TextSize = 10, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 5, Parent = top,
         })
         bind(dat, "TextColor3", "SubText")
@@ -6215,66 +6217,121 @@ function Yqantg:CreateWindow(cfg)
     -- floating orb (mobile friendly)
     local function makeOrb()
         if Window._orb and Window._orb.Parent then return end
+        local OS = 52
         local orb = create("TextButton", {
-            Name = "YqantgOrb", Position = UDim2.new(0, 14, .5, -22), Size = UDim2.fromOffset(44, 44),
-            BackgroundColor3 = WHITE, BorderSizePixel = 0, AutoButtonColor = false,
+            Name = "YqantgOrb", Position = UDim2.new(0, 14, .5, -OS / 2), Size = UDim2.fromOffset(OS, OS),
+            BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, AutoButtonColor = false,
             Text = "", ZIndex = 50, Parent = gui,
         })
-        corner(orb, 22)
-        gradient(orb, "BtnGrad").Rotation = 90
+        corner(orb, 100)
+        local osc = create("UIScale", { Parent = orb })
+
+        -- your own avatar (headshot); Yqantg.OrbAvatar = false -> old behaviour (cfg.ToggleIcon / random picture)
         local letter = create("TextLabel", {
             BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 51,
-            Text = (cfg.Title or "N"):sub(1, 1):upper(), TextColor3 = WHITE, TextSize = 20,
-            Font = Enum.Font.GothamBlack, Parent = orb,
+            Text = (cfg.Title or "N"):sub(1, 1):upper(), TextColor3 = WHITE, TextSize = 20, Font = Enum.Font.GothamBlack, Parent = orb,
         })
-        local orbPic = create("ImageLabel", {
-            BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 51, ImageTransparency = 1,
-            ScaleType = Enum.ScaleType.Crop, Parent = orb,
+        local pic = create("ImageLabel", {
+            BackgroundTransparency = 1, Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -8), ZIndex = 51,
+            ScaleType = Enum.ScaleType.Crop, ImageTransparency = 1, Parent = orb,
         })
-        corner(orbPic, 22)
-        Yqantg:_image(cfg.ToggleIcon ~= nil and cfg.ToggleIcon or Yqantg.Icons.Orb, function(asset)
-            if not orbPic.Parent then return end
-            orbPic.Image = asset
-            tween(orbPic, 0.4, { ImageTransparency = 0 })
-            tween(letter, 0.3, { TextTransparency = 1 })
+        corner(pic, 100)
+        if Yqantg.OrbAvatar ~= false then
+            pic.Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=150&h=150"
+            tween(pic, 0.4, { ImageTransparency = 0 }); tween(letter, 0.3, { TextTransparency = 1 })
+        else
+            Yqantg:_image(cfg.ToggleIcon ~= nil and cfg.ToggleIcon or Yqantg.Icons.Orb, function(asset)
+                if not pic.Parent then return end
+                pic.Image = asset
+                tween(pic, 0.4, { ImageTransparency = 0 }); tween(letter, 0.3, { TextTransparency = 1 })
+            end)
+        end
+
+        -- "BLACK FLASH" rim: black ring + rotating comet edge + crackling lightning + orbiting sparks
+        local black = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(OS + 6, OS + 6), BackgroundTransparency = 1, ZIndex = 49, Parent = orb })
+        corner(black, 100)
+        create("UIStroke", { Thickness = 3.5, Color = Color3.new(0, 0, 0), Transparency = 0.1, Parent = black })
+        local edge = create("UIStroke", { Thickness = 2.2, Color = WHITE, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = orb })
+        local og = gradient(edge, "GlowGrad")
+        local ring2 = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(OS + 14, OS + 14), BackgroundTransparency = 1, ZIndex = 49, Parent = orb })
+        corner(ring2, 100)
+        local r2s = create("UIStroke", { Thickness = 1, Color = WHITE, Transparency = 0.35, Parent = ring2 })
+        local og2 = gradient(r2s, "GlowGrad")
+
+        local R = OS / 2 + 5
+        local arcs = {}
+        for i = 1, 9 do
+            local f = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Size = UDim2.fromOffset(2, 8), BorderSizePixel = 0, BackgroundTransparency = 1, ZIndex = 53, Parent = orb })
+            bind(f, "BackgroundColor3", "Accent")
+            arcs[i] = { f = f, a = (i - 1) / 9 * math.pi * 2 }
+        end
+        local sparks = {}
+        for i = 1, 3 do
+            local f = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Size = UDim2.fromOffset(5, 5), Rotation = 45, BorderSizePixel = 0, BackgroundColor3 = WHITE, ZIndex = 53, Parent = orb })
+            sparks[i] = f
+        end
+        animate(orb, function(t)
+            og.Rotation = (t * 150) % 360
+            og2.Rotation = (-t * 70) % 360
+            for _, ar in ipairs(arcs) do
+                local f = ar.f
+                if math.random() < 0.2 then
+                    local ang = ar.a + (math.random() - 0.5) * 0.5 + t * 0.15
+                    local rr = R + math.random() * 5
+                    f.Position = UDim2.new(.5, math.sin(ang) * rr, .5, -math.cos(ang) * rr)
+                    f.Rotation = math.deg(ang) + (math.random() - 0.5) * 60
+                    f.Size = UDim2.fromOffset(2, 5 + math.random() * 10)
+                    f.BackgroundTransparency = math.random() * 0.25
+                else
+                    f.BackgroundTransparency = math.min(1, f.BackgroundTransparency + 0.4)
+                end
+            end
+            for i, f in ipairs(sparks) do
+                local ang = t * (1.1 + i * 0.35) + i * 2.1
+                local rr = R + 6 + math.sin(t * 2 + i) * 2
+                f.Position = UDim2.new(.5, math.cos(ang) * rr, .5, math.sin(ang) * rr)
+                f.BackgroundTransparency = 0.15 + (math.sin(t * 5 + i) + 1) * 0.2
+            end
         end)
-        local os_ = create("UIStroke", { Thickness = 1.5, Color = WHITE, Parent = orb })
-        local og = gradient(os_, "GlowGrad")
-        animate(orb, function(t) og.Rotation = (t * 90) % 360 end)
-        local osc = create("UIScale", { Parent = orb })
-        -- glossy sphere highlight
-        local hl = create("Frame", {
-            Position = UDim2.fromOffset(9, 5), Size = UDim2.fromOffset(18, 9), BackgroundColor3 = WHITE,
-            BackgroundTransparency = 0.78, BorderSizePixel = 0, Rotation = -28, ZIndex = 52, Parent = orb,
-        })
-        corner(hl, 100)
-        animate(orb, function(t) hl.BackgroundTransparency = 0.78 + math.sin(t * 2) * 0.08 end)
-        local pulse = create("Frame", {
-            AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(44, 44),
-            BackgroundTransparency = 1, Parent = orb,
-        })
-        corner(pulse, 100)
-        local ps = create("UIStroke", { Thickness = 1.5, Color = WHITE, Transparency = 0.45, Parent = pulse })
-        local pinfo = TweenInfo.new(2.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, -1)
-        TweenService:Create(pulse, pinfo, { Size = UDim2.fromOffset(76, 76) }):Play()
-        TweenService:Create(ps, pinfo, { Transparency = 1 }):Play()
-        orb.MouseEnter:Connect(function() tween(osc, 0.25, { Scale = 1.12 }, Enum.EasingStyle.Back) end)
+
+        -- periodic strike: shockwave + one diagonal slash + jolt (like the intro's finishing hit)
+        local function strike()
+            if not orb.Parent then return end
+            local col = resolve("Accent")
+            local ring = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(OS, OS), BackgroundTransparency = 1, ZIndex = 48, Parent = orb })
+            corner(ring, 100)
+            local rs = create("UIStroke", { Thickness = 4, Color = col, Parent = ring })
+            tween(ring, 0.55, { Size = UDim2.fromOffset(OS + 70, OS + 70) }, Enum.EasingStyle.Quint)
+            tween(rs, 0.55, { Transparency = 1, Thickness = 0.5 })
+            local sl = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 2), Rotation = -32, BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 54, Parent = orb })
+            tween(sl, 0.12, { Size = UDim2.fromOffset(OS + 46, 2) }, Enum.EasingStyle.Quint)
+            task.delay(0.1, function() tween(sl, 0.3, { BackgroundTransparency = 1 }) end)
+            tween(osc, 0.08, { Scale = 1.2 })
+            task.delay(0.08, function() tween(osc, 0.4, { Scale = 1 }, Enum.EasingStyle.Back) end)
+            task.delay(0.9, function() ring:Destroy(); sl:Destroy() end)
+        end
+        task.spawn(function()
+            while orb.Parent do
+                task.wait(4 + math.random() * 3)
+                if orb.Parent and not Window.Visible then strike() end   -- only while the menu is hidden
+            end
+        end)
+
+        orb.MouseEnter:Connect(function() tween(osc, 0.25, { Scale = 1.1 }, Enum.EasingStyle.Back) end)
         orb.MouseLeave:Connect(function() tween(osc, 0.25, { Scale = 1 }, Enum.EasingStyle.Back) end)
         orb.MouseButton1Down:Connect(function() tween(osc, 0.1, { Scale = 0.9 }) end)
-        orb.MouseButton1Up:Connect(function() tween(osc, 0.3, { Scale = 1.12 }, Enum.EasingStyle.Back) end)
+        orb.MouseButton1Up:Connect(function() tween(osc, 0.3, { Scale = 1.1 }, Enum.EasingStyle.Back) end)
         local moved = 0
         makeDraggable(orb, orb, nil, function(d) moved = math.max(moved, math.abs(d.X) + math.abs(d.Y)) end, "full")
         orb.InputBegan:Connect(function(i) if isPress(i) then moved = 0 end end)
-        local spinT = 0
         orb.MouseButton1Click:Connect(function()
             if moved < 8 then
-                spinT = spinT + 360
-                tween(orb, 0.7, { Rotation = spinT }, Enum.EasingStyle.Back)
+                strike()
                 Window:Toggle()
             end
         end)
         Window._orb = orb
-        Window._orbPop = function() osc.Scale = 0.3; tween(osc, 0.55, { Scale = 1 }, Enum.EasingStyle.Back) end
+        Window._orbPop = function() strike() end
     end
     Window._makeOrb = makeOrb
     if cfg.ToggleButton ~= false then makeOrb() end
@@ -6309,6 +6366,7 @@ function Yqantg:CreateWindow(cfg)
             tab.Group.Visible = true
         end
         Window.ActiveTab = tab
+        if tab._fxUpdate then task.delay(0.05, tab._fxUpdate) end
         task.spawn(function()
             RunService.Heartbeat:Wait()
             if tab.Button.Parent and Window.ActiveTab == tab then
@@ -6369,6 +6427,61 @@ function Yqantg:CreateWindow(cfg)
             local c = create("Frame", { Size = UDim2.new(0.5, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Parent = cols })
             create("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = c })
             return c
+        end
+        -- scroll FX: near the top / bottom edge elements shrink away (and grow back when scrolled the other way);
+        -- a soft edge mask fades the page out at the edges that still have more content
+        do
+            local rowsFx, dirty = {}, true
+            local mask = create("UIGradient", { Rotation = 90, Parent = group })
+            local function collect()
+                rowsFx = {}
+                for inst, pop in pairs(ROWPOP) do
+                    if pop.Parent and inst.Parent and inst:IsDescendantOf(page) then rowsFx[#rowsFx + 1] = { inst = inst, pop = pop, fx = 1 } end
+                end
+                dirty = false
+            end
+            page.DescendantAdded:Connect(function() dirty = true end)
+            page.DescendantRemoving:Connect(function() dirty = true end)
+            local lastMask = ""
+            local function update()
+                if not group.Visible then return end
+                if dirty then collect() end
+                local H = page.AbsoluteSize.Y
+                if H <= 0 then return end
+                local sc = math.max(Window._scale or 1, 0.01)
+                local top, Z = page.AbsolutePosition.Y, 60 * sc
+                for _, r in ipairs(rowsFx) do
+                    local inst = r.inst
+                    if inst.Parent then
+                        local cy = inst.AbsolutePosition.Y + inst.AbsoluteSize.Y * 0.5 - top
+                        local t = math.clamp(math.min(cy, H - cy) / Z, 0, 1)
+                        local want = 0.74 + 0.26 * (1 - (1 - t) * (1 - t))
+                        if t >= 1 then want = 1 end
+                        if math.abs(want - r.fx) > 0.006 or (want == 1 and r.fx ~= 1) then
+                            r.fx = want
+                            r.pop.Scale = want
+                        end
+                    end
+                end
+                -- edge mask (only where there is more to scroll)
+                local y = page.CanvasPosition.Y
+                local maxY = math.max(page.AbsoluteCanvasSize.Y - H, 0)
+                local ft = math.clamp(y / (30 * sc), 0, 1)
+                local fb = math.clamp((maxY - y) / (30 * sc), 0, 1)
+                local key = string.format("%.2f|%.2f", ft, fb)
+                if key ~= lastMask then
+                    lastMask = key
+                    mask.Transparency = NumberSequence.new({
+                        NumberSequenceKeypoint.new(0, ft),
+                        NumberSequenceKeypoint.new(0.05, 0),
+                        NumberSequenceKeypoint.new(0.95, 0),
+                        NumberSequenceKeypoint.new(1, fb),
+                    })
+                end
+            end
+            page:GetPropertyChangedSignal("CanvasPosition"):Connect(update)
+            page:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function() task.defer(update) end)
+            tab._fxUpdate = update
         end
         tab.Left, tab.Right = column(), column()
         tab.Full, tab.FullPad = full, fullPad
