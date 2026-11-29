@@ -4629,10 +4629,20 @@ function Yqantg:CreateWindow(cfg)
 
     local fs = cfg.Size or UDim2.fromOffset(600, 380)
     local TOP, SIDE = 46, 152
+    -- FLOAT style = the layout spans the whole screen (below Roblox's own top buttons), no window box
+    local FLOAT_TOP = 60
+    if FL() then
+        local gs = gui.AbsoluteSize
+        if gs.X < 50 or gs.Y < 50 then
+            local c = workspace.CurrentCamera
+            gs = c and c.ViewportSize or Vector2.new(800, 450)
+        end
+        fs = UDim2.fromOffset(math.floor(gs.X) - 16, math.floor(gs.Y) - FLOAT_TOP - 8)
+    end
 
     -- Root holds the whole 3D stack: shadows -> slabs -> face (Main)
     local Root = create("Frame", {
-        Name = "Window", AnchorPoint = Vector2.new(.5, .5), Position = cfg.Position or UDim2.fromScale(.5, .5),
+        Name = "Window", AnchorPoint = Vector2.new(.5, .5), Position = (FL() and UDim2.new(.5, 0, .5, (FLOAT_TOP - 8) / 2)) or cfg.Position or UDim2.fromScale(.5, .5),
         Size = fs, BackgroundTransparency = 1, Parent = gui,
     })
     local shFar  = softShadow(Root, { offset = 16, spread = 76, transparency = 0.5, z = 0 })
@@ -4697,6 +4707,7 @@ function Yqantg:CreateWindow(cfg)
         local vp = cam.ViewportSize
         base = math.clamp(math.min(vp.X / (fs.X.Offset + 40), vp.Y / (fs.Y.Offset + 40)), 0.5, 1)
     end
+    if FL() then base = 1 end
     local scale = create("UIScale", { Scale = base, Parent = Root })
     Window._scale = base
     Window._scaleObj = scale
@@ -4718,7 +4729,7 @@ function Yqantg:CreateWindow(cfg)
     local decor
     local DM, DMY, CW, CH, OV = 132, 52, 112, 172, 8
     Window._cards = {}
-    if Yqantg.Decor ~= false and cfg.Decor ~= false then
+    if Yqantg.Decor ~= false and cfg.Decor ~= false and not FL() then   -- Float: no photo cards / brackets
         pcall(function()
             decor = create("CanvasGroup", {
                 Name = "OuterHUD", BackgroundTransparency = 1, BorderSizePixel = 0,
@@ -5137,7 +5148,7 @@ function Yqantg:CreateWindow(cfg)
     closeBtn.MouseEnter:Connect(function() tween(closeBtn, .15, { BackgroundColor3 = WHITE }); cx.TextColor3 = Color3.new(0, 0, 0) end)
     closeBtn.MouseLeave:Connect(function() tween(closeBtn, .15, { BackgroundColor3 = resolve("Element") }); cx.TextColor3 = resolve("SubText") end)
 
-    makeDraggable(top, Root, function() return scale.Scale end, nil, "full")
+    if not FL() then makeDraggable(top, Root, function() return scale.Scale end, nil, "full") end
     -- window "lifts" off the surface while dragging, drops back with a bounce
     local lifted, liftTrack = false, nil
     top.InputBegan:Connect(function(i)
@@ -5247,7 +5258,7 @@ function Yqantg:CreateWindow(cfg)
     sheen(side, 90, 205)
     if HY() then
         -- floating dock: detached, rounded, gap to the content card
-        side.Position = UDim2.fromOffset(0, 2); side.Size = UDim2.new(0, SIDE - 6, 1, -8)
+        side.Position = UDim2.fromOffset(FL() and 6 or 0, 2); side.Size = UDim2.new(0, SIDE - 6, 1, -8)
         corner(side, 20)
         bevelGrad(stroke(side, "Stroke", 1, 0.4))
         if FL() then
@@ -5293,7 +5304,7 @@ function Yqantg:CreateWindow(cfg)
     local content = create("Frame", { Position = UDim2.fromOffset(SIDE, 0), Size = UDim2.new(1, -SIDE, 1, 0), BackgroundTransparency = 1, ClipsDescendants = true, Parent = Body })
     if HY() then
         -- big rounded glass card; the background picture moves inside it so it is rounded too
-        content.Position = UDim2.fromOffset(SIDE, 2); content.Size = UDim2.new(1, -SIDE, 1, -8)
+        content.Position = UDim2.fromOffset(SIDE + (FL() and 6 or 0), 2); content.Size = UDim2.new(1, -SIDE - (FL() and 12 or 0), 1, -8)
         content.BackgroundTransparency = 0.3
         bind(content, "BackgroundColor3", "Panel")
         corner(content, 22)
