@@ -208,6 +208,9 @@ local Yqantg = {
     Depth        = 1,        -- 3D intensity (0 = flat, 1 = default, 1.5 = max)
     Parallax     = true,     -- window follows cursor with depth
     BlurEnabled  = true,     -- backdrop blur while a window is open
+    PhysicsUI    = true,     -- open / close: everything drops in and falls out with real gravity + bounce
+    RandomFX     = true,     -- random premium effect on every click / toggle / tab
+    RandomFXHover = true,    -- small random sparkle when hovering a button
     SoundEnabled = true,
     SoundVolume  = 1,        -- 0..1.5 multiplier for all sound cues
     Tooltips     = true,
@@ -233,7 +236,7 @@ local Yqantg = {
     Flags        = {},
     Options      = {},
     Windows      = {},
-    CurrentTheme = "Luxe",
+    CurrentTheme = "Black Crimson",
     Style        = "Float",   -- "Float" (no frame, luxe) | "HyperOS" (soft light glass islands) | "Classic" (old neon look)
     TapOutsideToClose = false,
     Island       = true,      -- Dynamic Island pill at the top of the screen
@@ -399,6 +402,9 @@ Yqantg.Themes.Oni = th(C(255, 62, 62), C(255, 150, 40), C(255, 110, 70), C(26, 2
 -- Luxe: black glass + champagne gold
 Yqantg.Themes.Luxe = th(C(236, 206, 150), C(184, 144, 84), C(255, 240, 206), C(112, 86, 42), C(122, 94, 46), C(30, 24, 12),
     C(8, 8, 10), C(12, 12, 14), C(16, 16, 19), C(22, 22, 26), C(160, 130, 76), C(250, 246, 238), C(164, 156, 142))
+-- Black Crimson: void-black glass, blood-red light, wine shadows (the default look)
+Yqantg.Themes["Black Crimson"] = th(C(232, 30, 58), C(132, 6, 30), C(255, 62, 86), C(16, 0, 4), C(112, 10, 30), C(14, 2, 5),
+    C(5, 2, 3), C(10, 4, 6), C(16, 7, 10), C(25, 10, 14), C(104, 24, 40), C(255, 240, 242), C(184, 126, 136))
 -- HyperOS 4 "soft light glass" themes
 Yqantg.Themes.HyperOS = th(C(122, 172, 255), C(196, 142, 255), C(255, 255, 255), C(96, 116, 180), C(74, 112, 224), C(30, 40, 92),
     C(14, 18, 34), C(20, 26, 48), C(30, 38, 66), C(42, 52, 86), C(120, 140, 200), C(244, 247, 255), C(152, 166, 204))
@@ -407,7 +413,7 @@ Yqantg.Themes["HyperOS Rose"] = th(C(255, 134, 184), C(255, 178, 130), C(255, 25
 Yqantg.Themes["HyperOS Mint"] = th(C(112, 236, 204), C(112, 190, 255), C(255, 255, 255), C(90, 160, 150), C(52, 190, 160), C(18, 64, 70),
     C(10, 22, 26), C(14, 32, 38), C(22, 46, 54), C(32, 62, 72), C(100, 170, 170), C(240, 255, 252), C(140, 186, 184))
 -- order shown in Settings > THEME (themes added later by you are appended alphabetically)
-Yqantg.ThemeOrder = { "Luxe", "HyperOS", "HyperOS Rose", "HyperOS Mint", "Kurenai", "Shinobi", "Raiden", "Oni", "Onyx", "Steel", "Obsidian", "Eclipse", "Graphite", "Crimson", "Ocean", "Emerald", "Violet", "Sunset", "Sakura", "Gold", "Cyber", "Midnight", "Mint" }
+Yqantg.ThemeOrder = { "Black Crimson", "Luxe", "HyperOS", "HyperOS Rose", "HyperOS Mint", "Kurenai", "Shinobi", "Raiden", "Oni", "Onyx", "Steel", "Obsidian", "Eclipse", "Graphite", "Crimson", "Ocean", "Emerald", "Violet", "Sunset", "Sakura", "Gold", "Cyber", "Midnight", "Mint" }
 
 -- status = shades of white / grey (the icons tell them apart)
 local Status = {
@@ -552,7 +558,7 @@ function Yqantg:_syncScrim(on)
     if not self._scrim or not self._scrim.Parent then
         local sc = Instance.new("TextButton")
         sc.Name = "YqantgScrim"; sc.Text = ""; sc.AutoButtonColor = false; sc.BorderSizePixel = 0
-        sc.BackgroundColor3 = Color3.new(0, 0, 0); sc.BackgroundTransparency = 1
+        sc.BackgroundColor3 = Color3.fromRGB(10, 0, 3); sc.BackgroundTransparency = 1
         sc.AnchorPoint = Vector2.new(0, 0); sc.Position = UDim2.new(0, 0, 0, -120); sc.Size = UDim2.new(1, 0, 1, 240)
         sc.ZIndex = 0; sc.Active = false; sc.Visible = false
         sc.Parent = gui
@@ -883,6 +889,591 @@ function FX.typeText(lbl, delay)
     end)
 end
 
+-- heartbeat curve 0..1 (lub-dub, ~48 bpm): drives the blood mist, status dots and anything that should "breathe"
+function FX.beat(t)
+    local p = (t % 1.25) / 1.25
+    local a, b = (p - 0.08) * 22, (p - 0.27) * 20
+    return math.min(1, math.exp(-a * a) + 0.55 * math.exp(-b * b))
+end
+
+-- little spark burst (toggle ON, success moments): n dots fly out of (ox, oy) in the host's own pixels and fade
+function FX.sparks(host, ox, oy, n, spread)
+    if not (host and host.Parent) then return end
+    n, spread = n or 7, spread or 26
+    for i = 1, n do
+        local ang = (i / n) * math.pi * 2 + math.random() * 0.7
+        local dist = spread * (0.6 + math.random() * 0.8)
+        local sz = math.random(2, 3)
+        local dot = create("Frame", {
+            AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(ox, oy), Size = UDim2.fromOffset(sz, sz),
+            BackgroundColor3 = resolve("Accent"), BorderSizePixel = 0, ZIndex = 30, Parent = host,
+        })
+        create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+        tween(dot, 0.45 + math.random() * 0.25, {
+            Position = UDim2.fromOffset(ox + math.cos(ang) * dist, oy + math.sin(ang) * dist),
+            BackgroundTransparency = 1, Size = UDim2.fromOffset(0, 0),
+        }, Enum.EasingStyle.Quart)
+        task.delay(0.8, function() dot:Destroy() end)
+    end
+end
+
+-- typing bloom: every keystroke makes the box "pop" (tiny scale bounce), flashes an accent bloom inside it
+-- and puffs a few sparks at the end of the text. One UIScale / stroke / bloom per box, reused (no spam).
+function FX.typePop(box, opts)
+    if not box then return end
+    opts = opts or {}
+    local scale = create("UIScale", { Scale = 1, Parent = box })
+    local glow = create("UIStroke", {
+        Color = resolve("Accent"), Thickness = 0, Transparency = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = box,
+    })
+    local bloom = create("Frame", {
+        AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = resolve("Accent"), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = box,
+    })
+    local rad = box:FindFirstChildWhichIsA("UICorner")
+    create("UICorner", { CornerRadius = rad and rad.CornerRadius or UDim.new(0, 8), Parent = bloom })
+    local last, lastLen = 0, #box.Text
+    box:GetPropertyChangedSignal("Text"):Connect(function()
+        if not box:IsFocused() then lastLen = #box.Text; return end
+        local now = os.clock()
+        local adding = #box.Text >= lastLen
+        lastLen = #box.Text
+        glow.Color = resolve("Accent"); bloom.BackgroundColor3 = resolve("Accent")
+        -- pop: snap bigger, spring back (Back easing = the "nảy" feel)
+        scale.Scale = adding and 1.035 or 0.985
+        tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+        -- bloom: accent haze + glow ring that expands and fades
+        bloom.Size = UDim2.fromScale(0.92, 0.7); bloom.BackgroundTransparency = adding and 0.8 or 0.9
+        tween(bloom, 0.45, { Size = UDim2.fromScale(1.05, 1.1), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
+        glow.Thickness = adding and 2.2 or 1.2; glow.Transparency = 0.25
+        tween(glow, 0.5, { Thickness = 0, Transparency = 1 }, Enum.EasingStyle.Quad)
+        -- a few sparks at the text end (throttled)
+        if adding and opts.sparks ~= false and now - last > 0.06 then
+            last = now
+            local x = math.clamp(box.TextBounds.X + 10, 6, math.max(box.AbsoluteSize.X - 6, 6))
+            FX.sparks(box, x, box.AbsoluteSize.Y * 0.5, 3, 14)
+        end
+    end)
+end
+
+do   -- scoped: keeps the new helpers out of the main chunk local limit
+-- ======================================================================
+-- RANDOM INTERACTION FX  (premium pack)
+-- every click picks a DIFFERENT effect from a shuffled bag (never the same one twice in a row),
+-- coloured with the live theme. FX.autoAttach() hooks every button in the UI automatically.
+--   Yqantg.RandomFX = false       -> turn everything off
+--   Yqantg.RandomFXHover = false  -> only clicks, no hover sparkles
+--   button:SetAttribute("NoFX", true) -> exclude one button
+-- ======================================================================
+local FXBAG, FXLAST = {}, nil
+
+local function fxCol()
+    local a, b, r = resolve("Accent"), resolve("Accent2"), math.random()
+    return r < 0.4 and a or (r < 0.8 and b or a:Lerp(WHITE, 0.6))
+end
+
+local function fxScaleOf(inst)
+    local s, p = 1, inst
+    while p do
+        local u = p:FindFirstChildOfClass("UIScale")
+        if u then s = s * u.Scale end
+        p = p.Parent
+    end
+    return (s > 0) and s or 1
+end
+
+local function fxPart(host, props, round)
+    props.BorderSizePixel = 0
+    props.ZIndex = 45
+    props.Parent = host
+    props.AnchorPoint = props.AnchorPoint or Vector2.new(.5, .5)
+    props.BackgroundTransparency = props.BackgroundTransparency or 0
+    local f = create("Frame", props)
+    if round then create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = f }) end
+    return f
+end
+
+local function fxKill(inst, t) task.delay(t, function() if inst and inst.Parent then inst:Destroy() end end) end
+local IN, BACK = Enum.EasingDirection.In, Enum.EasingStyle.Back
+
+local FXLIST = {}
+
+-- 1. shockwave: two expanding neon rings
+FXLIST[1] = function(host, w, h, x, y)
+    for i = 1, 2 do
+        task.delay((i - 1) * 0.09, function()
+            if not host.Parent then return end
+            local r = fxPart(host, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 }, true)
+            local st = create("UIStroke", { Color = fxCol(), Thickness = 2.6, Transparency = 0.05, Parent = r })
+            local d = math.max(w, h) * (1.3 + i * 0.55)
+            tween(r, 0.65, { Size = UDim2.fromOffset(d, d) }, Enum.EasingStyle.Quart)
+            tween(st, 0.65, { Transparency = 1, Thickness = 0.4 }, Enum.EasingStyle.Quad)
+            fxKill(r, 0.7)
+        end)
+    end
+end
+
+-- 2. confetti: little shards pop up and fall
+FXLIST[2] = function(host, w, h, x, y)
+    for _ = 1, 16 do
+        local ang = -math.pi / 2 + (math.random() - 0.5) * math.pi * 1.5
+        local dist = 16 + math.random() * 36
+        local sz = math.random(3, 5)
+        local p = fxPart(host, {
+            Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(sz, sz * math.random(1, 2)),
+            BackgroundColor3 = fxCol(), Rotation = math.random(0, 360),
+        })
+        local tx, ty = x + math.cos(ang) * dist, y + math.sin(ang) * dist
+        tween(p, 0.3, { Position = UDim2.fromOffset(tx, ty), Rotation = p.Rotation + math.random(-220, 220) }, Enum.EasingStyle.Quad)
+        task.delay(0.28, function()
+            if p.Parent then tween(p, 0.5, { Position = UDim2.fromOffset(tx + (math.random() - 0.5) * 16, ty + 24), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, IN) end
+        end)
+        fxKill(p, 0.85)
+    end
+end
+
+-- 3. rays: thin light streaks burst outward
+FXLIST[3] = function(host, w, h, x, y)
+    local n = 12
+    for i = 1, n do
+        local ang = (i / n) * math.pi * 2 + math.random() * 0.2
+        local L = 6 + math.random() * 8
+        local p = fxPart(host, {
+            Position = UDim2.fromOffset(x + math.cos(ang) * 6, y + math.sin(ang) * 6), Size = UDim2.fromOffset(2, L),
+            Rotation = math.deg(ang) - 90, BackgroundColor3 = fxCol(),
+        })
+        local d = 22 + math.random() * 22
+        tween(p, 0.45, { Position = UDim2.fromOffset(x + math.cos(ang) * d, y + math.sin(ang) * d), Size = UDim2.fromOffset(1, 1), BackgroundTransparency = 1 }, Enum.EasingStyle.Quart)
+        fxKill(p, 0.5)
+    end
+end
+
+-- 4. diamonds: rotated squares expand and spin
+FXLIST[4] = function(host, w, h, x, y)
+    for i = 1, 3 do
+        task.delay((i - 1) * 0.07, function()
+            if not host.Parent then return end
+            local d = fxPart(host, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(4, 4), Rotation = 45, BackgroundTransparency = 1 })
+            local st = create("UIStroke", { Color = fxCol(), Thickness = 1.8, Transparency = 0.1, Parent = d })
+            local sz = 30 + i * 20
+            tween(d, 0.6, { Size = UDim2.fromOffset(sz, sz), Rotation = 45 + (i % 2 == 0 and 90 or -90) }, Enum.EasingStyle.Quart)
+            tween(st, 0.6, { Transparency = 1 }, Enum.EasingStyle.Quad)
+            fxKill(d, 0.65)
+        end)
+    end
+end
+
+-- 5. glitch: RGB-split stripes flicker across the button
+FXLIST[5] = function(host, w, h, x, y)
+    local cols = { Color3.fromRGB(255, 40, 90), Color3.fromRGB(40, 240, 255), resolve("Accent") }
+    local made = {}
+    for k = 1, 3 do
+        task.delay((k - 1) * 0.05, function()
+            if not host.Parent then return end
+            for _ = 1, 4 do
+                local bw = w * (0.2 + math.random() * 0.6)
+                local b = fxPart(host, {
+                    AnchorPoint = Vector2.new(0, .5),
+                    Position = UDim2.fromOffset(math.random(-4, math.max(w - bw, 1)), math.random() * h),
+                    Size = UDim2.fromOffset(bw, math.random(2, math.max(3, math.floor(h / 5)))),
+                    BackgroundColor3 = cols[math.random(1, 3)], BackgroundTransparency = 0.35,
+                })
+                made[#made + 1] = b
+                tween(b, 0.14, { BackgroundTransparency = 1, Position = UDim2.fromOffset(b.Position.X.Offset + math.random(-10, 10), b.Position.Y.Offset) }, Enum.EasingStyle.Linear)
+                fxKill(b, 0.2)
+            end
+        end)
+    end
+end
+
+-- 6. beam: a glowing bar splits and flies left + right
+FXLIST[6] = function(host, w, h, x, y)
+    for dir = -1, 1, 2 do
+        local b = fxPart(host, { Position = UDim2.fromOffset(x, h / 2), Size = UDim2.fromOffset(18, h * 1.6), BackgroundColor3 = WHITE, Rotation = 14 })
+        create("UIGradient", {
+            Color = ColorSequence.new(fxCol(), fxCol()),
+            Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.25), NumberSequenceKeypoint.new(1, 1) }),
+            Parent = b,
+        })
+        tween(b, 0.5, { Position = UDim2.fromOffset(x + dir * (w * 0.7 + 20), h / 2) }, Enum.EasingStyle.Quart)
+        fxKill(b, 0.55)
+    end
+end
+
+-- 7. bubbles: hollow bubbles float up and pop
+FXLIST[7] = function(host, w, h, x, y)
+    for _ = 1, 7 do
+        local sz = math.random(5, 11)
+        local bx = x + (math.random() - 0.5) * 46
+        local b = fxPart(host, { Position = UDim2.fromOffset(bx, y + h * 0.3), Size = UDim2.fromOffset(sz, sz), BackgroundTransparency = 1 }, true)
+        local st = create("UIStroke", { Color = fxCol(), Thickness = 1.4, Transparency = 0.1, Parent = b })
+        local t = 0.45 + math.random() * 0.3
+        tween(b, t, { Position = UDim2.fromOffset(bx + (math.random() - 0.5) * 20, y - h * 0.6 - math.random(4, 16)), Size = UDim2.fromOffset(sz * 1.5, sz * 1.5) }, Enum.EasingStyle.Quad)
+        tween(st, t, { Transparency = 1 }, Enum.EasingStyle.Quad, IN)
+        fxKill(b, t + 0.05)
+    end
+end
+
+-- 8. neon flash: the whole button blinks with an accent wash and a rim pulse
+FXLIST[8] = function(host, w, h, x, y)
+    local f = fxPart(host, { AnchorPoint = Vector2.new(0, 0), Position = UDim2.fromScale(0, 0), Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.55 })
+    local cr = host:FindFirstChildWhichIsA("UICorner")
+    create("UICorner", { CornerRadius = cr and cr.CornerRadius or UDim.new(0, 6), Parent = f })
+    local g = create("UIGradient", { Color = ColorSequence.new(fxCol(), fxCol()), Rotation = math.random(0, 180), Parent = f })
+    local st = create("UIStroke", { Color = resolve("Accent"), Thickness = 2.4, Transparency = 0, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = f })
+    tween(f, 0.5, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad)
+    tween(st, 0.5, { Transparency = 1, Thickness = 0.5 }, Enum.EasingStyle.Quad)
+    fxKill(f, 0.55)
+end
+
+-- 9. sparkles: 4-point stars twinkle in and out around the cursor
+FXLIST[9] = function(host, w, h, x, y)
+    for i = 1, 4 do
+        task.delay((i - 1) * 0.06, function()
+            if not host.Parent then return end
+            local sx = x + (math.random() - 0.5) * math.max(40, w * 0.35)
+            local sy = y + (math.random() - 0.5) * math.max(h, 24) * 0.9
+            local c = fxCol()
+            local big = math.random(9, 15)
+            local holder = fxPart(host, { Position = UDim2.fromOffset(sx, sy), Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Rotation = 0 })
+            local v = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(2, 16), BackgroundColor3 = c, BorderSizePixel = 0, ZIndex = 45, Parent = holder })
+            local hz = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(16, 2), BackgroundColor3 = c, BorderSizePixel = 0, ZIndex = 45, Parent = holder })
+            v.Size = UDim2.fromOffset(2, 0); hz.Size = UDim2.fromOffset(0, 2)
+            tween(v, 0.2, { Size = UDim2.fromOffset(2, big) }, BACK)
+            tween(hz, 0.2, { Size = UDim2.fromOffset(big, 2) }, BACK)
+            tween(holder, 0.55, { Rotation = 90 }, Enum.EasingStyle.Quad)
+            task.delay(0.22, function()
+                if holder.Parent then
+                    tween(v, 0.3, { Size = UDim2.fromOffset(2, 0), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, IN)
+                    tween(hz, 0.3, { Size = UDim2.fromOffset(0, 2), BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, IN)
+                end
+            end)
+            fxKill(holder, 0.6)
+        end)
+    end
+end
+
+-- 10. classic shine + spark burst
+FXLIST[10] = function(host, w, h, x, y)
+    FX.shine(host, 0.75)
+    FX.sparks(host, x, y, 10, 34)
+end
+
+-- 11. liquid ripple: soft filled wave from the cursor with a trailing ring
+FXLIST[11] = function(host, w, h, x, y)
+    local d = math.max(w, h) * 2.6
+    local r = fxPart(host, { Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(0, 0), BackgroundColor3 = fxCol(), BackgroundTransparency = 0.6 }, true)
+    tween(r, 0.7, { Size = UDim2.fromOffset(d, d), BackgroundTransparency = 1 }, Enum.EasingStyle.Quart)
+    fxKill(r, 0.75)
+    FXLIST[1](host, w, h, x, y)
+end
+
+-- 12. comet trail: three streaks shoot along the button
+FXLIST[12] = function(host, w, h, x, y)
+    for i = 1, 3 do
+        local dir = (x > w / 2) and -1 or 1
+        local yy = h * (0.25 + 0.25 * i)
+        local c = fxPart(host, { Position = UDim2.fromOffset(x, yy), Size = UDim2.fromOffset(4, 2), BackgroundColor3 = fxCol() })
+        create("UIGradient", { Transparency = NumberSequence.new(dir == 1 and 0 or 1, dir == 1 and 1 or 0), Parent = c })
+        tween(c, 0.4 + i * 0.05, { Position = UDim2.fromOffset(x + dir * (w * 0.6 + 16), yy), Size = UDim2.fromOffset(46 + i * 10, 2), BackgroundTransparency = 1 }, Enum.EasingStyle.Quart)
+        fxKill(c, 0.6)
+    end
+end
+
+-- bounce the button itself (only for real filled buttons that have no UIScale of their own)
+local function fxBounce(host)
+    if host.BackgroundTransparency > 0.9 or host:FindFirstChildOfClass("UIScale") then return end
+    local u = create("UIScale", { Name = "_FXScale", Scale = 0.94, Parent = host })
+    tween(u, 0.45, { Scale = 1 }, BACK)
+    task.delay(0.5, function() if u.Parent then u:Destroy() end end)
+end
+
+local function fxPointer(host, s, x, y)
+    local ok, m = pcall(function() return UserInputService:GetMouseLocation() end)
+    if ok and m then x, y = m.X, m.Y end
+    local w, h = host.AbsoluteSize.X / s, host.AbsoluteSize.Y / s
+    local lx = x and math.clamp((x - host.AbsolutePosition.X) / s, 0, w) or w / 2
+    local ly = y and math.clamp((y - host.AbsolutePosition.Y) / s, 0, h) or h / 2
+    return w, h, lx, ly
+end
+
+function FX.random(host, x, y)
+    if not (host and host.Parent) or Yqantg.RandomFX == false then return end
+    local now = os.clock()
+    local last = host:GetAttribute("_fxT")
+    if last and now - last < 0.08 then return end
+    host:SetAttribute("_fxT", now)
+    local s = fxScaleOf(host)
+    local w, h, lx, ly = fxPointer(host, s, x, y)
+    if w * h > 560 * 300 or w < 8 or h < 8 then return end     -- skip window-sized overlays / drag handles
+    if #FXBAG == 0 then
+        for i = 1, #FXLIST do FXBAG[i] = i end
+        for i = #FXBAG, 2, -1 do local j = math.random(i); FXBAG[i], FXBAG[j] = FXBAG[j], FXBAG[i] end
+        if FXBAG[#FXBAG] == FXLAST then FXBAG[#FXBAG], FXBAG[1] = FXBAG[1], FXBAG[#FXBAG] end
+    end
+    local idx = table.remove(FXBAG)
+    FXLAST = idx
+    pcall(FXLIST[idx], host, w, h, lx, ly)
+    if math.random() < 0.35 then            -- sometimes stack a light second layer
+        local extra = ({ 8, 9, 1, 3 })[math.random(1, 4)]
+        if extra ~= idx then pcall(FXLIST[extra], host, w, h, lx, ly) end
+    end
+    if math.random() < 0.5 then pcall(fxBounce, host) end
+end
+
+-- hover: one small twinkle, throttled
+function FX.hover(host)
+    if not (host and host.Parent) or Yqantg.RandomFX == false or Yqantg.RandomFXHover == false then return end
+    local now = os.clock()
+    local last = host:GetAttribute("_fxH")
+    if last and now - last < 0.9 then return end
+    host:SetAttribute("_fxH", now)
+    local s = fxScaleOf(host)
+    local w, h, lx, ly = fxPointer(host, s)
+    if w * h > 560 * 300 or w < 8 or h < 8 then return end
+    local pick = math.random(1, 3)
+    if pick == 1 then pcall(FX.sparks, host, lx, ly, 4, 16)
+    elseif pick == 2 then pcall(FX.shine, host, 0.3)
+    else pcall(FXLIST[9], host, w, h, lx, ly) end
+end
+
+local function fxAttach(b)
+    if not b:IsA("GuiButton") or b:GetAttribute("_fxA") then return end
+    b:SetAttribute("_fxA", true)
+    b.MouseButton1Click:Connect(function()
+        if b:GetAttribute("NoFX") then return end
+        FX.random(b)
+    end)
+    b.MouseEnter:Connect(function()
+        if b:GetAttribute("NoFX") then return end
+        FX.hover(b)
+    end)
+end
+
+function FX.autoAttach(gui)
+    for _, d in ipairs(gui:GetDescendants()) do fxAttach(d) end
+    gui.DescendantAdded:Connect(function(d) fxAttach(d) end)
+end
+
+-- ======================================================================
+-- PHYSICS UI: a tiny rigid-body sim (gravity, bounce, spin, squash) for the open / close choreography.
+--   PH.drop(inst, o)  falls in from above, bounces, wobbles and settles exactly on its slot
+--   PH.fall(inst, o)  hops up, then drops out of the screen spinning
+-- Children of a UIListLayout ignore Position, so they are moved through AnchorPoint instead
+-- (shift = anchor * own size); everything else is moved through Position. One Heartbeat drives all bodies
+-- and disconnects itself when nothing is left to simulate.
+--   Yqantg.PhysicsUI = false -> classic tween open / close
+-- ======================================================================
+local PH = { anchorOK = true }
+FX.phys = PH
+local LIST, CONN = {}, nil
+local LAYOUTS = { UIListLayout = true, UIGridLayout = true, UITableLayout = true, UIPageLayout = true }
+
+function PH.on() return Yqantg.PhysicsUI ~= false end
+
+local function inLayout(inst)
+    local par = inst.Parent
+    if not par then return false end
+    for _, c in ipairs(par:GetChildren()) do
+        if LAYOUTS[c.ClassName] then return true end
+    end
+    return false
+end
+
+local function measure(inst, axis, fb)
+    local ok, v = pcall(function() return inst.AbsoluteSize[axis] / fxScaleOf(inst) end)
+    if not ok or not v or v ~= v or v < 8 then
+        local o = inst.Size[axis].Offset
+        v = (o and o > 8) and o or fb
+    end
+    return math.clamp(v, 12, 700)
+end
+
+-- write the body's current state onto the instance (false = somebody else took over, stop simulating)
+local function put(b)
+    local i = b.inst
+    if not i.Parent then return false end
+    if b.free then
+        if b.last and i.Position ~= b.last then return false end      -- the user dragged the window meanwhile
+        local u = UDim2.new(b.p0.X.Scale, math.floor(b.p0.X.Offset + b.x + 0.5), b.p0.Y.Scale, math.floor(b.p0.Y.Offset + b.y + 0.5))
+        i.Position = u; b.last = u
+    elseif PH.anchorOK ~= false then
+        i.AnchorPoint = Vector2.new(b.a0.X - b.x / b.w, b.a0.Y - b.y / b.h)
+    end
+    i.Rotation = b.r0 + b.rot
+    if b.pop and b.pop.Parent then b.pop.Scale = b.sc end
+    return true
+end
+
+local function restoreBody(b)
+    local i = b.inst
+    pcall(function()
+        if b.free then
+            if not b.aborted then i.Position = b.p0 end
+        else
+            i.AnchorPoint = b.a0
+        end
+        i.Rotation = b.r0
+        if b.pop and b.pop.Parent then b.pop.Scale = 1 end
+    end)
+end
+
+function PH.release(inst, restore)
+    local b = LIST[inst]
+    if not b then return end
+    LIST[inst] = nil
+    b.dead = true
+    if restore then restoreBody(b) end
+end
+
+function PH.restoreAll()
+    for inst, b in pairs(LIST) do
+        b.dead = true
+        LIST[inst] = nil
+        restoreBody(b)
+    end
+end
+
+local function newBody(inst, o, mode)
+    PH.release(inst, true)
+    local free = o.free
+    if free == nil then free = not inLayout(inst) end
+    local b = {
+        inst = inst, mode = mode, pop = o.pop, free = free, age = 0,
+        a0 = inst.AnchorPoint, p0 = inst.Position, r0 = inst.Rotation,
+        h = o.h or measure(inst, "Y", o.hfb or 36), w = o.w or measure(inst, "X", 200),
+        x = 0, y = 0, vx = 0, vy = 0, rot = 0, vrot = 0, sc = 1, vsc = 0,
+    }
+    b.moves = free or PH.anchorOK ~= false
+    return b
+end
+
+local function simIn(b, dt)
+    b.vy = b.vy + b.g * dt
+    b.y = b.y + b.vy * dt
+    if b.y >= 0 then
+        local imp = b.vy
+        b.y = 0
+        if imp > 130 then
+            b.vy = -imp * b.e
+            b.vsc = b.vsc - math.min(imp / 240, 4) * b.sq                      -- squash on impact
+            b.vrot = b.vrot + (math.random() - 0.5) * imp / 30                 -- and a little kick sideways
+            if b.land and imp > 480 and not b.landed then
+                b.landed = true
+                pcall(FX.ping, FX.host(b.inst), 1.3)
+            end
+        else
+            b.vy = 0; b.resting = true
+        end
+    end
+    b.vrot = b.vrot + (-b.kr * b.rot - b.cr * b.vrot) * dt                      -- damped springs: wobble + jelly
+    b.rot = b.rot + b.vrot * dt
+    b.vsc = b.vsc + (-b.ks * (b.sc - 1) - b.cs * b.vsc) * dt
+    b.sc = math.clamp(b.sc + b.vsc * dt, 0.4, 1.25)
+    b.x = b.x * (1 - math.min(1, 10 * dt))
+end
+
+local function simOut(b, dt)
+    b.vy = b.vy + b.g * dt
+    b.y = b.y + b.vy * dt
+    b.x = b.x + b.vx * dt
+    b.vrot = b.vrot * (1 + 0.8 * dt)
+    b.rot = math.clamp(b.rot + b.vrot * dt, -140, 140)
+    if not b.moves then b.sc = math.max(0.001, 1 - math.max(0, b.y) / b.fall * 1.15) end
+end
+
+local function ensure()
+    if CONN then return end
+    CONN = RunService.Heartbeat:Connect(function(dt)
+        dt = math.min(dt, 1 / 20)
+        local live = false
+        for inst, b in pairs(LIST) do
+            if b.dead or not inst.Parent then
+                LIST[inst] = nil
+            elseif not b.parked then
+                live = true
+                b.age = b.age + dt
+                if b.mode == "in" then
+                    simIn(b, dt / 2); simIn(b, dt / 2)
+                    local still = b.resting and math.abs(b.rot) < 0.06 and math.abs(b.vrot) < 0.8
+                        and math.abs(b.sc - 1) < 0.003 and math.abs(b.vsc) < 0.08
+                    if still or b.age > 2.6 then
+                        LIST[inst] = nil; restoreBody(b)
+                    elseif not put(b) then
+                        b.aborted = true; LIST[inst] = nil
+                    end
+                else
+                    local go = true
+                    if not b.started then
+                        b.wait = b.wait - dt
+                        if b.wait > 0 then go = false
+                        else
+                            b.started = true
+                            b.vy = -(90 + math.random() * 140)                  -- anticipation hop
+                            b.vx = (math.random() - 0.5) * 110
+                            b.vrot = (math.random() - 0.5) * 2 * b.spin
+                        end
+                    end
+                    if go then
+                        simOut(b, dt / 2); simOut(b, dt / 2)
+                        if b.y >= b.fall then
+                            b.parked = true
+                            if b.pop and b.pop.Parent then b.pop.Scale = 0.001 end
+                            if b.free then put(b) end
+                        elseif not put(b) then
+                            b.aborted = true; LIST[inst] = nil
+                        end
+                    end
+                end
+            end
+        end
+        if not live then CONN:Disconnect(); CONN = nil end
+    end)
+end
+
+function PH.drop(inst, o)
+    if not (inst and inst.Parent) then return end
+    o = o or {}
+    local b = newBody(inst, o, "in")
+    b.g, b.e = o.g or 2800, o.bounce or 0.34
+    b.kr, b.cr, b.ks, b.cs = o.kr or 150, o.cr or 9, 420, 15
+    b.sq, b.land = o.sq or 1, o.land
+    b.y = -(o.drop or 56)
+    b.vy = math.random() * 60
+    b.rot = (math.random() - 0.5) * 2 * (o.tilt or 5)
+    b.sc = b.moves and 1 or 0.55          -- no translation available -> pure jelly pop instead
+    if not put(b) then return end
+    LIST[inst] = b
+    ensure()
+end
+
+function PH.fall(inst, o)
+    if not (inst and inst.Parent) then return end
+    o = o or {}
+    local b = newBody(inst, o, "out")
+    b.g, b.fall, b.wait, b.spin = o.g or 2400, o.fall or 480, o.wait or 0, o.spin or 40
+    LIST[inst] = b
+    ensure()
+end
+
+-- one-time self test: does this client honour AnchorPoint on UIListLayout children? (if not, fall back to jelly pops)
+function PH.calibrate(gui)
+    task.spawn(function()
+        local holder = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 60), Position = UDim2.fromOffset(-100, -100), Parent = gui })
+        create("UIListLayout", { Parent = holder })
+        local c = create("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(20, 20), Parent = holder })
+        RunService.Heartbeat:Wait(); RunService.Heartbeat:Wait()
+        if c.AbsoluteSize.X < 1 then holder:Destroy(); return end            -- not laid out yet: inconclusive, keep default
+        local y0 = c.AbsolutePosition.Y
+        c.AnchorPoint = Vector2.new(0, 1)
+        RunService.Heartbeat:Wait(); RunService.Heartbeat:Wait()
+        PH.anchorOK = math.abs(c.AbsolutePosition.Y - (y0 - 20)) < 2
+        holder:Destroy()
+    end)
+end
+end
+
 -- Central animator: ONE Heartbeat connection drives every looping effect.
 -- Runs at ~30Hz and skips anything whose window / tab is hidden -> no FPS cost.
 local ANIM = {}
@@ -903,7 +1494,18 @@ function Yqantg:_startAnimator()
         local t = os.clock()
         for i = 1, #ANIM do
             local e = ANIM[i]
-            if not e.dead and e.on ~= false and (not e.gate or e.gate()) then e.fn(t) end
+            if not e.dead and e.on ~= false then
+                -- every effect runs isolated: an error in one gate / effect can no longer stop the others
+                local okg, go = true, true
+                if e.gate then okg, go = pcall(e.gate) end
+                if okg and go then
+                    if pcall(e.fn, t) then e.err = 0
+                    else
+                        e.err = (e.err or 0) + 1
+                        if e.err >= 8 then e.dead = true end   -- keeps failing -> retire it quietly
+                    end
+                end
+            end
         end
         clean = clean + 1
         if clean >= 60 then
@@ -1111,7 +1713,7 @@ local function glowStroke(p, thick, speed, tr, opt)
 end
 
 ----------------------------------------------------------------------
--- Liquid Glass - matte gray (frosted, never white)
+-- Liquid Glass - Black Crimson (smoky wine glass, blood-red rim light, never white)
 -- The whole look is driven by Yqantg.Glass, so it can be tuned from one place:
 --   Tint  = colour of the frost            Hi   = light that catches the top edge (soft gray)
 --   Lo    = depth at the bottom            Edge = refraction rim
@@ -1120,12 +1722,12 @@ end
 ----------------------------------------------------------------------
 do
     local def = {
-        Tint  = Color3.fromRGB(78, 80, 88),
-        Hi    = Color3.fromRGB(160, 162, 170),
-        Lo    = Color3.fromRGB(10, 10, 13),
-        Edge  = Color3.fromRGB(146, 148, 156),
-        Gloss = 0.45,
-        Body  = 0.34,
+        Tint  = Color3.fromRGB(54, 13, 21),
+        Hi    = Color3.fromRGB(150, 36, 54),
+        Lo    = Color3.fromRGB(7, 0, 2),
+        Edge  = Color3.fromRGB(196, 48, 70),
+        Gloss = 0.4,
+        Body  = 0.42,
         Veil  = 0.9,
     }
     Yqantg.Glass = Yqantg.Glass or {}
@@ -1242,18 +1844,29 @@ local function glassSkin(f, o)
 end
 
 -- click ripple (host must not use a UIListLayout and should clip descendants)
+-- v2: soft bloom + a thinner accent ring that trails behind it
 local function ripple(host, x, scaleObj, alpha)
+    if not (host and host.Parent) then return end
     local s = scaleObj and scaleObj.Scale or 1
+    if not s or s <= 0 then s = 1 end
     local w, h = host.AbsoluteSize.X / s, host.AbsoluteSize.Y / s
     local rx = math.clamp((x - host.AbsolutePosition.X) / s, 0, w)
     local d = math.max(w, h) * 2.8
     local r = create("Frame", {
         AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(rx, h / 2), Size = UDim2.fromOffset(0, 0),
-        BackgroundColor3 = WHITE, BackgroundTransparency = alpha or 0.75, BorderSizePixel = 0, ZIndex = 2, Parent = host,
+        BackgroundColor3 = resolve("Accent"):Lerp(WHITE, 0.3), BackgroundTransparency = alpha or 0.75, BorderSizePixel = 0, ZIndex = 2, Parent = host,
     })
     corner(r, 500)
-    tween(r, 0.5, { Size = UDim2.fromOffset(d, d), BackgroundTransparency = 1 }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-    task.delay(0.55, function() r:Destroy() end)
+    tween(r, 0.55, { Size = UDim2.fromOffset(d, d), BackgroundTransparency = 1 }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    local ring = create("Frame", {
+        AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(rx, h / 2), Size = UDim2.fromOffset(0, 0),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 2, Parent = host,
+    })
+    corner(ring, 500)
+    local rs = create("UIStroke", { Thickness = 2, Color = resolve("Accent"), Transparency = 0.45, Parent = ring })
+    tween(ring, 0.8, { Size = UDim2.fromOffset(d * 0.8, d * 0.8) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    tween(rs, 0.8, { Transparency = 1, Thickness = 0.5 }, Enum.EasingStyle.Quad)
+    task.delay(0.85, function() r:Destroy(); ring:Destroy() end)
 end
 
 -- keep: "window" (top bar always reachable) | "full" (fully on-screen) | nil
@@ -1361,6 +1974,8 @@ function Yqantg:_ensureGui()
 
     self._gui = g
     self:_startAnimator()
+    FX.autoAttach(g)
+    FX.phys.calibrate(g)
     self._notifHolder = create("Frame", {
         Name = "Notifications", BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 12),
@@ -1376,11 +1991,11 @@ end
 function Yqantg:_buildTip(g)
     local tip = create("CanvasGroup", {
         Name = "Tooltip", AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0),
-        BackgroundColor3 = Color3.fromRGB(14, 14, 16), BorderSizePixel = 0, GroupTransparency = 1,
+        BackgroundColor3 = Color3.fromRGB(14, 4, 7), BorderSizePixel = 0, GroupTransparency = 1,
         Visible = false, ZIndex = 180, Parent = g,
     })
     create("UICorner", { CornerRadius = UDim.new(0, 7), Parent = tip })
-    create("UIStroke", { Thickness = 1, Color = Color3.fromRGB(90, 90, 98), Transparency = 0.3, Parent = tip })
+    create("UIStroke", { Thickness = 1, Color = Color3.fromRGB(160, 38, 58), Transparency = 0.25, Parent = tip })
     create("UIPadding", { PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5), PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9), Parent = tip })
     local lbl = create("TextLabel", {
         BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0),
@@ -1434,7 +2049,7 @@ function Yqantg:Notify(o)
     if self.Island ~= false and HY() then
         pcall(function() self:IslandShow(o.Title or st[3], o.Content or "", math.min(o.Duration or 4, 3.5), o.Type or "Info") end)
     end
-    local duration = o.Duration or 4
+    local duration = math.max(tonumber(o.Duration) or 4, 0.2)
     self._notifCount = (self._notifCount or 0) + 1
     local BLACK = Color3.new(0, 0, 0)
 
@@ -1486,9 +2101,15 @@ function Yqantg:Notify(o)
         badge.Visible = true
     end)
 
+    -- status dot is drawn (a "●" glyph can render as an empty box on some fonts) and breathes softly
+    local tagDot = create("Frame", {
+        Position = UDim2.fromOffset(56, 10), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = st[1], BorderSizePixel = 0, Parent = card,
+    })
+    create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = tagDot })
+    animate(tagDot, function(t) tagDot.BackgroundTransparency = math.clamp(0.6 - 0.55 * FX.beat(t), 0, 1) end)
     local tag = create("TextLabel", {
-        BackgroundTransparency = 1, Position = UDim2.fromOffset(56, 7), Size = UDim2.new(1, -110, 0, 12),
-        Text = "●  " .. st[3], TextColor3 = st[1], TextSize = 9, Font = Enum.Font.GothamBold,
+        BackgroundTransparency = 1, Position = UDim2.fromOffset(67, 7), Size = UDim2.new(1, -120, 0, 12),
+        Text = st[3], TextColor3 = st[1], TextSize = 9, Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left, Parent = card,
     })
     local title = create("TextLabel", {
@@ -1499,19 +2120,19 @@ function Yqantg:Notify(o)
     })
     local body = create("TextLabel", {
         BackgroundTransparency = 1, Position = UDim2.fromOffset(56, 38), Size = UDim2.new(1, -66, 0, 14),
-        Text = o.Content or "", TextColor3 = Color3.fromRGB(150, 150, 158), TextSize = 11,
+        Text = o.Content or "", TextColor3 = Color3.fromRGB(184, 128, 138), TextSize = 11,
         Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd, Parent = card,
     })
     local clock = create("TextLabel", {
         BackgroundTransparency = 1, Position = UDim2.new(1, -62, 0, 7), Size = UDim2.fromOffset(34, 12),
-        Text = os.date("%H:%M"), TextColor3 = Color3.fromRGB(110, 110, 118), TextSize = 10,
+        Text = os.date("%H:%M"), TextColor3 = Color3.fromRGB(150, 84, 98), TextSize = 10,
         Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Right, Parent = card,
     })
 
     local close = create("TextButton", {
         BackgroundTransparency = 1, Position = UDim2.new(1, -24, 0, 4), Size = UDim2.fromOffset(20, 18),
-        Text = "X", TextColor3 = Color3.fromRGB(150, 150, 158), TextSize = 11, Font = Enum.Font.GothamBold, Parent = card,
+        Text = "X", TextColor3 = Color3.fromRGB(196, 110, 124), TextSize = 11, Font = Enum.Font.GothamBold, Parent = card,
     })
 
     local bar = create("Frame", {
@@ -1528,7 +2149,12 @@ function Yqantg:Notify(o)
         if dead then return end
         dead = true
         tween(slide, 0.3, { Position = UDim2.fromOffset(330, 0), Rotation = -10 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        task.delay(0.32, function() spin:Disconnect(); wrap:Destroy() end)
+        task.delay(0.3, function()
+            spin:Disconnect()
+            -- the cards below glide up instead of jumping
+            if wrap.Parent then tween(wrap, 0.22, { Size = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quint) end
+            task.delay(0.24, function() wrap:Destroy() end)
+        end)
     end
     close.MouseButton1Click:Connect(dismiss)
 
@@ -1545,14 +2171,14 @@ function Yqantg:Notify(o)
         })
         for idx, bInfo in ipairs(o.Buttons) do
             local b = create("TextButton", {
-                Size = UDim2.new(0, 72, 1, 0), BackgroundColor3 = Color3.fromRGB(30, 30, 34),
+                Size = UDim2.new(0, 72, 1, 0), BackgroundColor3 = Color3.fromRGB(38, 10, 16),
                 Text = bInfo.Text or "Button", TextSize = 10, Font = Enum.Font.GothamBold,
                 TextColor3 = WHITE, AutoButtonColor = false, LayoutOrder = idx, Parent = btnHolder,
             })
             corner(b, 6)
-            create("UIStroke", { Thickness = 1, Color = Color3.fromRGB(90, 90, 98), Transparency = 0.3, Parent = b })
-            b.MouseEnter:Connect(function() tween(b, 0.15, { BackgroundColor3 = Color3.fromRGB(52, 52, 58) }) end)
-            b.MouseLeave:Connect(function() tween(b, 0.15, { BackgroundColor3 = Color3.fromRGB(30, 30, 34) }) end)
+            create("UIStroke", { Thickness = 1, Color = Color3.fromRGB(150, 36, 56), Transparency = 0.3, Parent = b })
+            b.MouseEnter:Connect(function() tween(b, 0.15, { BackgroundColor3 = Color3.fromRGB(92, 18, 32) }) end)
+            b.MouseLeave:Connect(function() tween(b, 0.15, { BackgroundColor3 = Color3.fromRGB(38, 10, 16) }) end)
             b.MouseButton1Click:Connect(function()
                 Yqantg:_sfx("Click")
                 if bInfo.Callback then task.spawn(bInfo.Callback) end
@@ -1566,8 +2192,22 @@ function Yqantg:Notify(o)
         tween(icon, 0.5, { Size = UDim2.fromOffset(36, 36) }, Enum.EasingStyle.Back)
         if not hasPic then fadeGlyph(iconTxt, 0.3, 0) end
     end)
-    tween(bar, duration, { Size = UDim2.new(0, 0, 0, 3) }, Enum.EasingStyle.Linear)
-    task.delay(duration, dismiss)
+    -- countdown pauses while the card is hovered / held (capped, so a stuck touch can never pin it forever)
+    local hovered, held = false, 0
+    card.MouseEnter:Connect(function() hovered = true end)
+    card.MouseLeave:Connect(function() hovered = false end)
+    task.spawn(function()
+        local left = duration
+        while left > 0 and not dead do
+            local dt = task.wait(0.05)
+            if hovered and held < 6 then held = held + dt else left = left - dt end
+            if bar.Parent then bar.Size = UDim2.new(math.max(left / duration, 0), 0, 0, 3) end
+        end
+        dismiss()
+    end)
+    task.delay(0.5, function()
+        if card.Parent and not dead then FX.shine(card, 0.45); FX.ping(icon, 1.5) end
+    end)
 end
 
 ----------------------------------------------------------------------
@@ -1595,19 +2235,19 @@ local function playIntro(self)
     Compat.mountGui(g)
     local TextService = svc("TextService")
 
-    -- ===== BLACK FLASH (blue) ============================================================
+    -- ===== BLACK FLASH (crimson) ============================================================
     -- dark void -> cracking black lightning with blue edges -> the title is slammed in with a
     -- white/blue impact flash, shockwaves, sparks and screen shake -> loading -> final strike
     -- and a diagonal slash splits the screen open.   (tap / click after 1 s = skip)
     local TITLE = "YQANTG"
     local SUBTITLE = "Yqantg Library V" .. tostring(self.Version)
-    local STEPS = { "igniting black flash", "condensing cursed energy", "building interface", "syncing assets", "ready" }
+    local STEPS = { "igniting crimson flash", "condensing cursed blood", "building interface", "syncing assets", "ready" }
     local LOAD = 2.1                                  -- seconds of the loading phase
     local CY = -64                                    -- emblem centre (offset from middle of stage)
-    -- palette "Blackflash Blue": electric blue + ice blue over black / white (light and dark shades)
-    local CA, CB = Color3.fromRGB(36, 112, 255), Color3.fromRGB(92, 196, 255)          -- electric blue, ice blue
-    local ICE = Color3.fromRGB(200, 228, 255)                                           -- light tint
-    local DEEP, BLK = Color3.fromRGB(4, 30, 96), Color3.fromRGB(2, 4, 12)              -- deep blue, near-black
+    -- palette "Blackflash Crimson": blood red + bright rose over black / white (light and dark shades)
+    local CA, CB = Color3.fromRGB(222, 24, 52), Color3.fromRGB(255, 92, 104)           -- blood crimson, bright rose
+    local ICE = Color3.fromRGB(255, 208, 212)                                           -- light tint
+    local DEEP, BLK = Color3.fromRGB(72, 0, 14), Color3.fromRGB(7, 1, 3)               -- wine, near-black
     local FINAL_STRIKE = false                       -- true = bring back the big bolts / shake before the slash
     local function pick() return math.random() < 0.5 and CA or CB end
 
@@ -1688,7 +2328,7 @@ local function playIntro(self)
                 Position = UDim2.fromScale(0, top and 0 or .5), Size = UDim2.fromScale(1, .5), BackgroundColor3 = WHITE,
                 BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 200, Parent = curtain,
             })
-            create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(2, 4, 10), Color3.fromRGB(3, 9, 30)), Rotation = top and 90 or -90, Parent = f })
+            create("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(7, 1, 3), Color3.fromRGB(32, 2, 10)), Rotation = top and 90 or -90, Parent = f })
             return f
         end
         local topH, botH = half(true), half(false)
@@ -1951,11 +2591,11 @@ local function playIntro(self)
         end
         local sub = create("TextLabel", {
             AnchorPoint = Vector2.new(.5, 0), Position = px(0, 100), Size = UDim2.fromOffset(460, 14), BackgroundTransparency = 1, Text = SUBTITLE,
-            TextSize = 10, Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(124, 196, 255), TextTransparency = 1, ZIndex = 12, Parent = stage,
+            TextSize = 10, Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(255, 112, 124), TextTransparency = 1, ZIndex = 12, Parent = stage,
         })
         local stepL = create("TextLabel", {
             AnchorPoint = Vector2.new(.5, 0), Position = px(0, 126), Size = UDim2.fromOffset(320, 14), BackgroundTransparency = 1, Text = "",
-            TextSize = 11, Font = Enum.Font.Code, TextColor3 = Color3.fromRGB(200, 226, 255), ZIndex = 12, Parent = stage,
+            TextSize = 11, Font = Enum.Font.Code, TextColor3 = Color3.fromRGB(255, 206, 212), ZIndex = 12, Parent = stage,
         })
         local barBg = create("Frame", { AnchorPoint = Vector2.new(.5, 0), Position = px(0, 150), Size = UDim2.fromOffset(240, 3), BackgroundColor3 = CA, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 12, Parent = stage })
         local barFill = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13, Parent = barBg })
@@ -1964,7 +2604,7 @@ local function playIntro(self)
         create("UIStroke", { Thickness = 2, Color = CA, Parent = barHead })
         local pct = create("TextLabel", {
             AnchorPoint = Vector2.new(.5, 0), Position = px(0, 160), Size = UDim2.fromOffset(240, 14), BackgroundTransparency = 1, Text = "0%",
-            TextSize = 11, Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(124, 196, 255), TextTransparency = 1, ZIndex = 12, Parent = stage,
+            TextSize = 11, Font = Enum.Font.GothamBold, TextColor3 = Color3.fromRGB(255, 112, 124), TextTransparency = 1, ZIndex = 12, Parent = stage,
         })
         local skipL = create("TextLabel", {
             AnchorPoint = Vector2.new(.5, 1), Position = UDim2.new(.5, 0, 1, -16), Size = UDim2.fromOffset(200, 12), BackgroundTransparency = 1,
@@ -2657,6 +3297,14 @@ local function newRow(section, height)
     local stBev = bevelGrad(st)
     local GL = HY()                                        -- every element row is matte-gray Liquid Glass
     if GL then glassSkin(row, { grad = sh, stroke = st, strokeGrad = stBev, strength = 0.9 }) end
+    -- cursor spotlight: a soft light band glides under the pointer (created first so labels always draw above it)
+    local beam = create("Frame", {
+        Name = "Beam", AnchorPoint = Vector2.new(.5, 0), Position = UDim2.new(.5, 0, 0, 0), Size = UDim2.new(0, 130, 1, 0),
+        BackgroundColor3 = HY() and Yqantg.Glass.Hi or WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, Parent = row,
+    })
+    create("UIGradient", { Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.84), NumberSequenceKeypoint.new(1, 1),
+    }), Parent = beam })
     -- HUD speed-lines on the right edge
     for n = 0, (HY() and -1 or 1) do
         local sl = create("Frame", {
@@ -2676,17 +3324,20 @@ local function newRow(section, height)
         tween(st, 0.18, { Color = resolve("Accent"), Transparency = GL and 0 or 0.3 })
         tween(pip, 0.25, { Size = UDim2.fromOffset(3, 20) }, Enum.EasingStyle.Back)
         tween(pop, 0.3, { Scale = 1.01 }, Enum.EasingStyle.Back)
+        tween(beam, 0.25, { BackgroundTransparency = 0 })
     end)
     row.MouseMoved:Connect(function(x)
         -- the light direction follows the cursor -> surface looks tilted toward it
         local rel = math.clamp((x - row.AbsolutePosition.X) / math.max(row.AbsoluteSize.X, 1), 0, 1)
         sh.Rotation = 90 + (rel - 0.5) * 70 * Yqantg.Depth
+        beam.Position = UDim2.new(rel, 0, 0, 0)
     end)
     row.MouseLeave:Connect(function()
         tween(st, 0.2, { Color = GL and Yqantg.Glass.Edge or resolve("Stroke"), Transparency = GL and 0 or 0.66 })
         tween(pip, 0.2, { Size = UDim2.fromOffset(3, 0) })
         tween(pop, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
         tween(sh, 0.35, { Rotation = 90 })
+        tween(beam, 0.3, { BackgroundTransparency = 1 })
     end)
     return row
 end
@@ -2868,6 +3519,7 @@ function Section:AddButton(o)
     btn.MouseButton1Up:Connect(function() tween(bs, 0.35, { Scale = 1 }, Enum.EasingStyle.Back) end)
     btn.MouseButton1Click:Connect(function()
         Yqantg:_sfx("Click")
+        FX.shine(btn, 0.55)
         if o.Callback then task.spawn(o.Callback) end
     end)
     addTip(btn, o.Tooltip)
@@ -2882,6 +3534,7 @@ function Section:AddToggle(o)
     local row = newRow(self, 34)
     tileUp(self, row, "toggle", 34)
     local tiles = self.Tiles == true
+    local fxOn = gateOf(self)
 
     -- lit row: accent wash + bright left edge when ON
     local tint = create("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, Parent = row })
@@ -2932,6 +3585,19 @@ function Section:AddToggle(o)
             BackgroundColor3 = HY() and WHITE or (on and BLACK or resolve("SubText")),
             Rotation = HY() and 0 or (on and 225 or 45),
         }, Enum.EasingStyle.Back)
+        if anim and fxOn() then
+            if HY() then
+                -- gooey knob: stretches while it travels, then snaps back round
+                tween(knob, 0.12, { Size = UDim2.fromOffset(27, 15) }, Enum.EasingStyle.Quad)
+                task.delay(0.12, function()
+                    if knob.Parent then tween(knob, 0.38, { Size = UDim2.fromOffset(18, 18) }, Enum.EasingStyle.Back) end
+                end)
+            end
+            if on then
+                FX.ping(track, 1.6)
+                FX.sparks(track, (HY() and 44 or 38) - k, HY() and 12 or 9, 8, 24)
+            end
+        end
     end
     onTheme(function() render(false) end)
 
@@ -2952,6 +3618,7 @@ end
 ---------------------------------------------------------------- Slider
 function Section:AddSlider(o)
     local min, max, inc = o.Min or 0, o.Max or 100, o.Increment or 1
+    if not (tonumber(inc) and inc > 0) then inc = 1 end   -- Increment = 0 used to divide by zero (NaN value)
     local obj = { Type = "Slider", Value = math.clamp(o.Default or min, min, max) }
     local decimals = #((tostring(inc):match("%.(%d+)")) or "")
 
@@ -2968,6 +3635,15 @@ function Section:AddSlider(o)
     local fill = create("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = track })
     corner(fill, 3)
     gradient(fill, "AccentGrad")
+    fill.ClipsDescendants = true
+    -- liquid flow: a light band streams through the filled part while hovered / dragged
+    local flow = create("Frame", {
+        AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(-.3, .5), Size = UDim2.fromScale(.4, 2.4), Rotation = 18,
+        BackgroundColor3 = WHITE, BorderSizePixel = 0, Visible = false, ZIndex = 2, Parent = fill,
+    })
+    create("UIGradient", { Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.5), NumberSequenceKeypoint.new(1, 1),
+    }), Parent = flow })
     local knob = create("Frame", {
         AnchorPoint = Vector2.new(.5, .5), Size = UDim2.fromOffset(12, 12),
         BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = track,
@@ -3011,6 +3687,12 @@ function Section:AddSlider(o)
         obj:Set(min + (max - min) * a)
     end
     local hovering, sTrack = false, nil
+    local flowGate = gateOf(self)
+    animate(flow, function(t)
+        local on = dragging or hovering
+        if flow.Visible ~= on then flow.Visible = on end
+        if on then flow.Position = UDim2.fromScale(((t * 0.9) % 1.8) - 0.3, .5) end
+    end, function() return flowGate() end)
     local function knobSize(n) tween(knob, 0.2, { Size = UDim2.fromOffset(n, n) }, Enum.EasingStyle.Back) end
     hit.MouseEnter:Connect(function() hovering = true; if not dragging then knobSize(15) end end)
     hit.MouseLeave:Connect(function() hovering = false; if not dragging then knobSize(12) end end)
@@ -3069,13 +3751,17 @@ function Section:AddInput(o)
         BackgroundColor3 = WHITE, BorderSizePixel = 0, Parent = box,
     })
     gradient(ul, "AccentGrad")
+    FX.typePop(box)
     box.Focused:Connect(function()
         bs.Color = resolve("Accent"); bs.Transparency = 0
         tween(ul, 0.35, { Size = UDim2.new(1, 0, 0, 2) }, Enum.EasingStyle.Quint)
+        FX.ping(box, 1.6)
+        tween(l, 0.2, { TextColor3 = resolve("Accent") })
     end)
     box.FocusLost:Connect(function()
         bs.Color = resolve("Stroke"); bs.Transparency = 0.5
         tween(ul, 0.25, { Size = UDim2.new(0, 0, 0, 2) })
+        tween(l, 0.25, { TextColor3 = resolve("Text") })
         if o.Numeric then
             local n = tonumber(box.Text)
             if not n then box.Text = tostring(obj.Value); return end
@@ -3232,7 +3918,7 @@ function Section:AddKeybind(o)
                     stopListening(); obj:Set(Enum.KeyCode.Unknown)
                 else
                     justBound = k
-                    ovTxt.Text = "BOUND  →  " .. keyLabel(k)
+                    ovTxt.Text = "BOUND:  " .. keyLabel(k)
                     obj:Set(k)
                     listenTok = listenTok + 1
                     local my = listenTok
@@ -3299,6 +3985,7 @@ function Section:AddDropdown(o)
         bind(search, "BackgroundColor3", "Panel"); bind(search, "TextColor3", "Text"); bind(search, "PlaceholderColor3", "SubText")
         corner(search, 6)
         create("UIPadding", { PaddingLeft = UDim.new(0, 8), Parent = search })
+        FX.typePop(search, { sparks = false })
     end
 
     local scroll = create("ScrollingFrame", {
@@ -3377,7 +4064,7 @@ function Section:AddDropdown(o)
                 n = n + 1
                 it[2].TextTransparency = 1
                 it[2].Position = UDim2.fromOffset(-8, 0)
-                task.delay(0.03 * n, function()
+                task.delay(math.min(0.03 * n, 0.33), function()
                     tween(it[2], 0.3, { TextTransparency = 0, Position = UDim2.fromOffset(8, 0) }, Enum.EasingStyle.Back)
                 end)
             end
@@ -4231,7 +4918,9 @@ function Section:AddStats()
     gradient(fill, "AccentGrad")
 
     local frames, acc = 0, 0
+    local statGate = gateOf(self)
     connect(RunService.Heartbeat, function(dt)
+        if not statGate() then frames, acc = 0, 0; return end
         frames = frames + 1; acc = acc + dt
         if acc >= 0.5 then
             local fps = math.floor(frames / acc + 0.5)
@@ -4410,7 +5099,9 @@ function Section:AddOverview(o)
     corner(fill, 3)
     gradient(fill, "AccentGrad")
     local frames, acc = 0, 0
+    local statGate = gateOf(self)
     connect(RunService.Heartbeat, function(dt)
+        if not statGate() then frames, acc = 0, 0; return end
         frames = frames + 1; acc = acc + dt
         if acc >= 0.5 then
             local fps = math.floor(frames / acc + 0.5)
@@ -4483,20 +5174,49 @@ Tab.__index = Tab
 
 -- Entrance: every section grows out of the page (Back overshoot, section titles type themselves) and every
 -- row / button inside it pops in one after another: scale from nothing + a light sweep + an accent ring.
+-- every section card + row of this tab, top to bottom (used by the physics open / close)
+function Tab:_bodies()
+    local out = {}
+    for _, sec in ipairs(self._secObjs or {}) do
+        if sec.Frame and sec.Scaler then out[#out + 1] = { inst = sec.Frame, pop = sec.Scaler, kind = "sec" } end
+        if sec.Body then
+            local function add(e)
+                local pop = ROWPOP[e]
+                if pop and pop.Parent then out[#out + 1] = { inst = e, pop = pop, kind = "row" } end
+            end
+            for _, c in ipairs(sec.Body:GetChildren()) do
+                if c:IsA("GuiObject") then
+                    if c.Name == "Pair" then
+                        for _, c2 in ipairs(c:GetChildren()) do if c2:IsA("GuiObject") then add(c2) end end
+                    else
+                        add(c)
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
 function Tab:_cascade(delay0)
     self._ctok = (self._ctok or 0) + 1
     local my = self._ctok
     local function alive() return my == self._ctok end
     delay0 = delay0 or 0
+    local PHY = FX.phys.on()
     local objs = self._secObjs or {}
     local rows, lastT = {}, delay0
     for si, sec in ipairs(objs) do
         local sd = delay0 + math.min(si - 1, 6) * 0.1
         sec.Scaler.Scale = 0.001
-        if sd + 0.6 > lastT then lastT = sd + 0.6 end
+        if sd + (PHY and 1.2 or 0.6) > lastT then lastT = sd + (PHY and 1.2 or 0.6) end
         task.delay(sd, function()
             if not alive() then return end
-            tween(sec.Scaler, 0.65, { Scale = 1 }, Enum.EasingStyle.Back)
+            if PHY then
+                FX.phys.drop(sec.Frame, { pop = sec.Scaler, drop = 64 + math.random(0, 20), bounce = 0.18, tilt = 1.4, sq = 0.35, g = 2600, hfb = 140 })
+            else
+                tween(sec.Scaler, 0.65, { Scale = 1 }, Enum.EasingStyle.Back)
+            end
             if sec.Head then
                 FX.ping(sec.Frame, 2)
                 FX.shine(sec.Head, 0.5)
@@ -4513,10 +5233,14 @@ function Tab:_cascade(delay0)
             e:SetAttribute("_enter", true)                  -- the scroll-edge FX leaves this row alone meanwhile
             pop.Scale = 0.001
             local rd = sd + 0.16 + math.min(idx, 16) * 0.05 + math.max(idx - 16, 0) * 0.015
-            if rd + 0.7 > lastT then lastT = rd + 0.7 end
+            if rd + (PHY and 1.4 or 0.7) > lastT then lastT = rd + (PHY and 1.4 or 0.7) end
             task.delay(rd, function()
                 if not alive() then return end
-                tween(pop, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+                if PHY then
+                    FX.phys.drop(e, { pop = pop, drop = 44 + math.random(0, 36), bounce = 0.34, tilt = 5, land = idx <= 14 })
+                else
+                    tween(pop, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+                end
                 if idx <= 20 then
                     local host = FX.host(e)
                     FX.shine(host, 0.6)
@@ -4541,8 +5265,12 @@ function Tab:_cascade(delay0)
     -- settle: exact final state, then let the scroll-edge FX re-apply itself
     task.delay(lastT + 0.1, function()
         if not alive() then return end
-        for _, sec in ipairs(objs) do sec.Scaler.Scale = 1 end
+        for _, sec in ipairs(objs) do
+            if PHY then FX.phys.release(sec.Frame, true) end
+            sec.Scaler.Scale = 1
+        end
         for _, r in ipairs(rows) do
+            if PHY then FX.phys.release(r[1], true) end
             if r[2].Parent then r[2].Scale = 1 end
             r[1]:SetAttribute("_enter", nil)
         end
@@ -4695,7 +5423,7 @@ function Tab:AddSection(o)
     if head then
         head.ClipsDescendants = true
         head.MouseButton1Down:Connect(function(x) ripple(head, x, self.Window._scaleObj, 0.88) end)
-        head.MouseButton1Click:Connect(function() open = not open; apply(true) end)
+        head.MouseButton1Click:Connect(function() open = not open; apply(true); FX.shine(head, 0.4) end)
     end
     apply(false)
     if self._relayout then self._relayout(true) end
@@ -5076,6 +5804,18 @@ function Yqantg:CreateWindow(cfg)
         glow.Transparency = math.clamp(0.1 + math.sin(t * 3.5) * 0.15, 0, 0.5)   -- neon breathing
     end, vgate)
 
+    -- blood mist: a wine-red haze rising from the bottom edge that throbs with a slow heartbeat  (off: Yqantg.Mist = false)
+    if Yqantg.Mist ~= false then
+        local mist = create("Frame", {
+            Name = "Mist", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.5,
+            BorderSizePixel = 0, ZIndex = 1, Active = false, Parent = Main,
+        })
+        gradient(mist, "AccentGrad", NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.45, 1), NumberSequenceKeypoint.new(1, 0.72),
+        })).Rotation = 90
+        animate(mist, function(t) mist.BackgroundTransparency = math.clamp(0.5 - 0.5 * FX.beat(t), 0, 1) end, vgate)
+    end
+
     ------------------------------------------------ OUTER HUD (lives OUTSIDE the window frame)
     -- corner brackets · title plate on top · status tag below · two anime photo stacks
     -- (boy on the left, girl on the right) · drifting sparks in the margins.
@@ -5301,16 +6041,16 @@ function Yqantg:CreateWindow(cfg)
         local c = Window._cards and Window._cards[side == "Right" and "R" or (side == "Left" and "L" or side)]
         if c and asset then c.setImage(asset) end
     end
-    function Window._flash()   -- blue / green "black flash" pulse when the window opens
+    function Window._flash()   -- crimson "black flash" pulse when the window opens
         if not decor or not decor.Parent then return end
         pcall(function()
             local ring = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(60, 60), BackgroundTransparency = 1, ZIndex = 0, Parent = decor })
             corner(ring, 500)
-            local rs = create("UIStroke", { Thickness = 6, Color = Color3.fromRGB(58, 140, 255), Parent = ring })
+            local rs = create("UIStroke", { Thickness = 6, Color = Color3.fromRGB(236, 28, 58), Parent = ring })
             tween(ring, 0.8, { Size = UDim2.fromOffset(980, 980) }, Enum.EasingStyle.Quint)
             tween(rs, 0.8, { Transparency = 1, Thickness = 0.5 })
             for i = 1, 2 do
-                local sl = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 3), Rotation = i == 1 and -18 or 22, BackgroundColor3 = i == 1 and Color3.fromRGB(58, 140, 255) or Color3.fromRGB(46, 235, 140), BorderSizePixel = 0, ZIndex = 0, Parent = decor })
+                local sl = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(0, 3), Rotation = i == 1 and -18 or 22, BackgroundColor3 = i == 1 and Color3.fromRGB(236, 28, 58) or Color3.fromRGB(255, 110, 120), BorderSizePixel = 0, ZIndex = 0, Parent = decor })
                 tween(sl, 0.18, { Size = UDim2.fromOffset(900, 3) }, Enum.EasingStyle.Quint)
                 task.delay(0.12, function() tween(sl, 0.35, { BackgroundTransparency = 1 }) end)
                 task.delay(0.6, function() sl:Destroy() end)
@@ -5323,7 +6063,8 @@ function Yqantg:CreateWindow(cfg)
     end
     end
 
-    -- space-dust particles behind the content (fewer on touch devices)
+    -- crimson embers drifting up behind the content (fewer on touch devices).
+    -- off:  Yqantg.Embers = false   or   CreateWindow({ Dust = false })
     local dust
     function Window:EnableDustParticles(state)
         if state == false then
@@ -5336,26 +6077,28 @@ function Yqantg:CreateWindow(cfg)
             ZIndex = 1, ClipsDescendants = true, Parent = Main,
         })
         local list = {}
-        for i = 1, UserInputService.TouchEnabled and 8 or 18 do
-            local sz = math.random(2, 5)
+        for i = 1, UserInputService.TouchEnabled and 9 or 20 do
+            local sz = math.random(2, 4)
             local f = create("Frame", {
-                Size = UDim2.fromOffset(sz, sz), BackgroundColor3 = WHITE,
-                BackgroundTransparency = math.random(35, 75) / 100, BorderSizePixel = 0,
+                Size = UDim2.fromOffset(sz, sz), BackgroundColor3 = WHITE, BackgroundTransparency = 0.6, BorderSizePixel = 0,
                 Position = UDim2.fromScale(math.random(), math.random()), ZIndex = 1, Parent = holder,
             })
             corner(f, sz)
-            list[i] = { f = f, x = math.random(), y = math.random(), v = math.random(3, 10) / 1000, ph = math.random() * 6.28 }
+            bind(f, "BackgroundColor3", (i % 4 == 0) and "Glow1" or "Accent")
+            list[i] = { f = f, x = math.random(), y = math.random(), v = math.random(3, 9) / 1000, ph = math.random() * 6.28, fl = 2 + math.random() * 3 }
         end
         local h = animate(holder, function(t)
             for _, p in ipairs(list) do
                 p.y = p.y - p.v
                 if p.y < -0.02 then p.y = 1.02; p.x = math.random() end
-                p.f.Position = UDim2.fromScale(p.x + math.sin(t + p.ph) * 0.01, p.y)
+                p.f.Position = UDim2.fromScale(p.x + math.sin(t * 0.8 + p.ph) * 0.02, p.y)
+                -- flickers like a real ember and burns out as it rises
+                p.f.BackgroundTransparency = math.clamp(0.95 - math.clamp(p.y, 0, 1) * (0.7 - 0.25 * math.sin(t * p.fl + p.ph)), 0.2, 1)
             end
         end, vgate)
         dust = { holder = holder, h = h }
     end
-    if cfg.Dust then Window:EnableDustParticles() end
+    if cfg.Dust ~= false and Yqantg.Embers ~= false then Window:EnableDustParticles() end
 
     ------------------------------------------------ topbar
     local top = create("Frame", { Size = UDim2.new(1, 0, 0, TOP), BorderSizePixel = 0, Parent = Main })
@@ -5389,8 +6132,12 @@ function Yqantg:CreateWindow(cfg)
     title.Position = UDim2.fromOffset(52, 7); title.Size = UDim2.new(.5, -80, 0, 16)   -- runs up to the gear (was 100px -> "Prime Auto...")
     local ttg = gradient(title, "TextGrad")
     animate(title, function(t) ttg.Offset = Vector2.new(math.sin(t * 1.2) * 0.55, 0) end, vgate)
-    local subtitle = text(top, "●  " .. (cfg.Subtitle or LocalPlayer.Name), 10, "SubText", Enum.Font.Gotham)
-    subtitle.Position = UDim2.fromOffset(52, 24); subtitle.Size = UDim2.new(.5, -80, 0, 14)
+    local subtitle = text(top, cfg.Subtitle or LocalPlayer.Name, 10, "SubText", Enum.Font.Gotham)
+    subtitle.Position = UDim2.fromOffset(64, 24); subtitle.Size = UDim2.new(.5, -92, 0, 14)
+    local subDot = create("Frame", { Position = UDim2.fromOffset(52, 29), Size = UDim2.fromOffset(6, 6), BorderSizePixel = 0, Parent = top })
+    create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = subDot })
+    bind(subDot, "BackgroundColor3", "Accent")
+    animate(subDot, function(t) subDot.BackgroundTransparency = math.clamp(0.6 - 0.55 * FX.beat(t), 0, 1) end, vgate)
     -- never cut the header text: shrink the font a little until it fits (min 9 / 8), "..." only as a last resort
     local function fitHeader()
         for _, e in ipairs({ { title, 14, 9 }, { subtitle, 10, 8 } }) do
@@ -5654,6 +6401,7 @@ function Yqantg:CreateWindow(cfg)
     corner(search, 6)
     stroke(search, "Stroke", 1, 0.6)
     create("UIPadding", { PaddingLeft = UDim.new(0, 12), Parent = search })
+    FX.typePop(search, { sparks = false })
 
     -- sliding highlight behind the active tab
     local indicator = create("Frame", {
@@ -6108,6 +6856,9 @@ function Yqantg:CreateWindow(cfg)
     -- SOUND & INPUT
     local sndCard = card("SOUND & INPUT")
     toggleRow(sndCard, "Sound cues", function() return Yqantg.SoundEnabled end, function(b) Yqantg.SoundEnabled = b end)
+    toggleRow(sndCard, "Physics open / close", function() return Yqantg.PhysicsUI ~= false end, function(b) Yqantg.PhysicsUI = b end)
+    toggleRow(sndCard, "Random click effects", function() return Yqantg.RandomFX ~= false end, function(b) Yqantg.RandomFX = b end)
+    toggleRow(sndCard, "Hover sparkles", function() return Yqantg.RandomFXHover ~= false end, function(b) Yqantg.RandomFXHover = b end)
     sliderRow(sndCard, "Volume", 0, 1.5, 0.05, function() return Yqantg.SoundVolume or 1 end, function(v) Yqantg.SoundVolume = v end, pct)
     toggleRow(sndCard, "Block camera drag", function() return Yqantg.BlockInput end, function(b) Yqantg.BlockInput = b; Yqantg:_lock("refresh", false) end)
 
@@ -6280,7 +7031,7 @@ function Yqantg:CreateWindow(cfg)
     -- RESET + info
     local defaults = {
         theme = self.CurrentTheme, scale = base, depth = Yqantg.Depth, par = Yqantg.Parallax, blur = Yqantg.BlurEnabled,
-        snd = Yqantg.SoundEnabled, vol = Yqantg.SoundVolume or 1, block = Yqantg.BlockInput, tips = Yqantg.Tooltips ~= false, bg = 0.6, auto = false, autoInt = 120,
+        snd = Yqantg.SoundEnabled, phy = Yqantg.PhysicsUI, rfx = Yqantg.RandomFX, rfh = Yqantg.RandomFXHover, vol = Yqantg.SoundVolume or 1, block = Yqantg.BlockInput, tips = Yqantg.Tooltips ~= false, bg = 0.6, auto = false, autoInt = 120,
     }
     local function resetAll()
         Yqantg:SetTheme(defaults.theme)
@@ -6289,6 +7040,8 @@ function Yqantg:CreateWindow(cfg)
         Yqantg.Parallax = defaults.par
         Yqantg.BlurEnabled = defaults.blur; Yqantg:_syncBlur()
         Yqantg.SoundEnabled = defaults.snd
+        Yqantg.PhysicsUI = defaults.phy
+        Yqantg.RandomFX = defaults.rfx; Yqantg.RandomFXHover = defaults.rfh
         Yqantg.SoundVolume = defaults.vol
         Yqantg.BlockInput = defaults.block; Yqantg:_lock("refresh", false)
         Yqantg.Tooltips = defaults.tips
@@ -6337,9 +7090,10 @@ function Yqantg:CreateWindow(cfg)
     pClose.MouseButton1Click:Connect(function() Yqantg:_sfx("Click"); setPanel(false) end)
 
     ------------------------------------------------ window methods (3D open / close)
-    local popItems = {}
+    local popItems, hdrBtns = {}, {}
     for _, b in ipairs({ avatar, closeBtn, minBtn, gearBtn }) do
         popItems[#popItems + 1] = create("UIScale", { Parent = b })
+        hdrBtns[#hdrBtns + 1] = b
     end
 
     local restPos
@@ -6395,7 +7149,13 @@ function Yqantg:CreateWindow(cfg)
 
         function Ent.chrome(base)
             for i, p in ipairs(popItems) do
-                task.delay(base + (i - 1) * 0.06, function() tween(p, 0.6, { Scale = 1 }, Enum.EasingStyle.Back) end)
+                task.delay(base + (i - 1) * 0.06, function()
+                    if FX.phys.on() then
+                        FX.phys.drop(hdrBtns[i], { pop = p, drop = 56 + math.random(0, 30), bounce = 0.42, tilt = 9, hfb = 28 })
+                    else
+                        tween(p, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+                    end
+                end)
             end
             FX.typeText(title, base + 0.05)
             FX.typeText(subtitle, base + 0.25)
@@ -6404,11 +7164,36 @@ function Yqantg:CreateWindow(cfg)
                 if us then
                     us.Scale = 0.001
                     task.delay(base + 0.1 + math.min(i - 1, 8) * 0.06, function()
-                        tween(us, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+                        if FX.phys.on() and t.Button then
+                            FX.phys.drop(t.Button, { pop = us, drop = 60 + math.random(0, 24), bounce = 0.38, tilt = 4 })
+                        else
+                            tween(us, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+                        end
                         FX.shine(t.Button, 0.6)
                     end)
                 end
             end
+        end
+
+        -- outro: everything loses its footing and falls (the bottom of the page lets go first)
+        function Ent.out()
+            local P = FX.phys
+            if not P.on() then return 0 end
+            for i, b in ipairs(hdrBtns) do P.fall(b, { pop = popItems[i], wait = math.random() * 0.1, fall = 260, hfb = 28 }) end
+            for i, t in ipairs(Window.Tabs) do
+                local us = tabScale(t)
+                if us and t.Button and i <= 14 then P.fall(t.Button, { pop = us, wait = 0.02 * i + math.random() * 0.05, fall = 420 }) end
+            end
+            local tab = Window.ActiveTab
+            if tab and tab._bodies then
+                local list = tab:_bodies()
+                local n = math.min(#list, 90)
+                for i = 1, n do
+                    local it = list[i]
+                    P.fall(it.inst, { pop = it.pop, wait = (1 - i / n) * 0.2 + math.random() * 0.07, fall = 560, hfb = it.kind == "sec" and 140 or 36 })
+                end
+            end
+            return 0.26
         end
 
         function Ent.play(my, first)
@@ -6435,12 +7220,14 @@ function Yqantg:CreateWindow(cfg)
     local function intro()
         tok = tok + 1
         local my = tok
+        FX.phys.restoreAll()                               -- cancel any fall that was still running
+        local PHY = FX.phys.on()
         restPos = restPos or Root.Position
         Root.Visible = true
         -- smooth + light: one scale/move/fade, nothing else animates while it plays
         Window._busy = true
         Window._settled = false
-        task.delay(0.4, function() if my == tok then Window._busy = false; Window._settled = true end end)
+        task.delay((PHY and not orbCenter()) and 0.95 or 0.4, function() if my == tok then Window._busy = false; Window._settled = true end end)
         local from = orbCenter()
         Root.Rotation = 0
         Root.Position = from or UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 16)
@@ -6454,7 +7241,12 @@ function Yqantg:CreateWindow(cfg)
         task.spawn(Ent.play, my, firstBoot)                -- ... and then fly in one after another
         tween(Main, 0.22, { GroupTransparency = 0 }, Enum.EasingStyle.Quad)
         tween(scale, 0.34, { Scale = Window._scale }, Enum.EasingStyle.Quint)
-        tween(Root, 0.34, { Position = restPos }, Enum.EasingStyle.Quint)
+        if PHY and not from then
+            Root.Position = restPos                         -- the window itself drops in from above and bounces
+            FX.phys.drop(Root, { free = true, drop = 340, bounce = 0.3, tilt = 2.2, g = 3400, land = false })
+        else
+            tween(Root, 0.34, { Position = restPos }, Enum.EasingStyle.Quint)
+        end
         Yqantg:_syncBlur()
         Yqantg:_sfx("Open")
         if Yqantg.Island ~= false and HY() then
@@ -6469,21 +7261,40 @@ function Yqantg:CreateWindow(cfg)
         if Window._settled ~= false then restPos = Root.Position end
         Window._busy = true
         setPanel(false)
+        local PHY = FX.phys.on()
+        local dly = PHY and Ent.out() or 0                 -- buttons, tabs and rows fall first ...
         local to = orbCenter()
-        tween(Main, 0.2, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        tween(scale, 0.26, { Scale = Window._scale * (to and 0.12 or 0.92) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        tween(Root, 0.26, {
-            Position = to or UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 16),
-        }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        local hideT = 0.3
+        local function shell()
+            tween(Main, 0.2, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            tween(scale, 0.26, { Scale = Window._scale * (to and 0.12 or 0.92) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            tween(Root, 0.26, {
+                Position = to or UDim2.new(restPos.X.Scale, restPos.X.Offset, restPos.Y.Scale, restPos.Y.Offset + 16),
+            }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+        end
+        if not PHY then
+            shell()
+        elseif to then
+            hideT = dly + 0.3                              -- ... then the shell flies into the orb
+            task.delay(dly, function() if my == tok then shell() end end)
+        else
+            local gh = gui.AbsoluteSize.Y
+            if gh < 2 then gh = 800 end
+            -- ... then the window itself loses its footing and drops off the screen
+            FX.phys.fall(Root, { free = true, wait = dly, fall = math.max(gh - Root.AbsolutePosition.Y, 320) + 60, g = 3800, spin = 14 })
+            hideT = dly + 0.72
+        end
+        Window._outroDelay = hideT - 0.3
         Yqantg:_syncBlur()
         Yqantg:_sfx("Close")
         if Yqantg.Island ~= false and HY() then
             pcall(function() Yqantg:IslandShow(tostring(cfg.Title or "Yqantg Hub"), "Hidden  ·  tap the mini to reopen", 2) end)
         end
-        task.delay(0.3, function()
+        task.delay(hideT, function()
             if my ~= tok then return end
             Root.Visible = false
             Window._busy = false
+            FX.phys.restoreAll()
             Root.Rotation = 0
             Root.Position = restPos
             scale.Scale = Window._scale
@@ -6545,7 +7356,7 @@ function Yqantg:CreateWindow(cfg)
         if not Window.Visible then return end
         if Window._makeOrb then Window._makeOrb() end   -- guarantee a mini exists, even if ToggleButton = false
         Window:Toggle(false)
-        if Window._orbPop then task.delay(0.3, Window._orbPop) end
+        if Window._orbPop then task.delay(0.3 + (Window._outroDelay or 0), Window._orbPop) end
     end
 
     function Window:Destroy()
@@ -6706,10 +7517,10 @@ function Yqantg:CreateWindow(cfg)
         local black = create("Frame", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5), Size = UDim2.fromOffset(OS + 6, OS + 6), BackgroundTransparency = 1, ZIndex = 49, Parent = orb })
         corner(black, 100)
         create("UIStroke", { Thickness = 3.5, Color = Color3.new(0, 0, 0), Transparency = 0.1, Parent = black })
-        -- palette: electric blue + green, with black / white in light and dark shades (independent of the theme)
-        local BF_BLUE, BF_BLUE_D = Color3.fromRGB(58, 140, 255), Color3.fromRGB(8, 40, 120)
-        local BF_GREEN, BF_GREEN_D = Color3.fromRGB(46, 235, 140), Color3.fromRGB(0, 96, 56)
-        local BF_ICE, BF_MINT, BF_BLACK = Color3.fromRGB(200, 230, 255), Color3.fromRGB(196, 255, 228), Color3.fromRGB(2, 6, 12)
+        -- palette: crimson + coral red, with black / white in light and dark shades (independent of the theme)
+        local BF_BLUE, BF_BLUE_D = Color3.fromRGB(236, 30, 60), Color3.fromRGB(96, 4, 22)       -- (names kept) crimson
+        local BF_GREEN, BF_GREEN_D = Color3.fromRGB(255, 104, 96), Color3.fromRGB(124, 14, 20)   -- coral red
+        local BF_ICE, BF_MINT, BF_BLACK = Color3.fromRGB(255, 206, 210), Color3.fromRGB(255, 150, 162), Color3.fromRGB(6, 0, 2)
         local BF_PAL = { BF_BLUE, BF_GREEN, BF_ICE, WHITE, BF_MINT }
         local function bfGrad(parent, c1, c2, d1, d2)      -- comet: bright head -> dark tail -> second colour -> back to the head
             return create("UIGradient", {
@@ -7245,6 +8056,7 @@ function Yqantg:CreateWindow(cfg)
         bind(search, "BackgroundColor3", "Element"); bind(search, "TextColor3", "Text"); bind(search, "PlaceholderColor3", "SubText")
         corner(search, 5); stroke(search, "Stroke", 1, 0.5)
         create("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = search })
+        FX.typePop(search, { sparks = false })
         search:GetPropertyChangedSignal("Text"):Connect(function() needRebuild = true end)
 
         ---------------------------------------------------------------- log list
